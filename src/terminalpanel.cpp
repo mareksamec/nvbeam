@@ -240,6 +240,11 @@ TerminalPanel::TerminalPanel(const TerminalConfig &cfg, QWidget *parent)
         m_diffAct->setToolTip("Jump to the proposed diff (Ctrl+Shift+,)");
         m_diffAct->setEnabled(false);
         connect(m_diffAct, &QAction::triggered, this, &TerminalPanel::diffJumpRequested);
+        // Always enabled: the log is most wanted exactly when nothing else is
+        // happening and the question is why.
+        m_logAct = m_toolbar->addAction("≡");
+        m_logAct->setToolTip("Claude bridge log");
+        connect(m_logAct, &QAction::triggered, this, &TerminalPanel::agentLogRequested);
     }
 
     layout->addWidget(m_toolbar);

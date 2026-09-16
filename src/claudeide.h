@@ -56,9 +56,15 @@ public:
     /// Whether at least one Claude client is connected.
     bool isConnected() const { return !m_clients.isEmpty(); }
 
-    /// Answer a pending openDiff: accepted maps to FILE_SAVED, anything else
-    /// to DIFF_REJECTED. Unknown ids are ignored (the client already left).
-    void resolveDiff(const QString &requestId, bool accepted);
+    /// Answer a pending openDiff. On accept the CLI wants the content that was
+    /// actually saved back alongside FILE_SAVED (it reads the second content
+    /// item), so `contents` carries the buffer as the user wrote it. Unknown
+    /// ids are ignored (the client already left).
+    void resolveDiff(const QString &requestId, bool accepted, const QString &contents = QString());
+
+    /// Current state plus the recent protocol events, for the log view: port,
+    /// lock file, workspace, connected clients, then one line per event.
+    QStringList diagnostics() const;
 
 signals:
     void connectedChanged(bool connected);
@@ -91,7 +97,13 @@ private:
                   const QJsonObject &args, QJsonObject *result);
 
     /// MCP tool result envelope: {"content":[{"type":"text","text":...}]}.
-    static QJsonObject textResult(const QString &text);
+    /// A second string adds a second content item, which is what openDiff's
+    /// accept answer needs (the CLI reads the saved file content from it).
+    static QJsonObject textResult(const QString &text, const QString &extra = QString());
+
+    /// Append one line to the diagnostics ring buffer and to the
+    /// neobeam.claude logging category.
+    void logLine(const QString &line);
     void sendResult(QWebSocket *client, const QJsonValue &id, const QJsonObject &result);
     void sendError(QWebSocket *client, const QJsonValue &id, int code, const QString &message);
 
@@ -119,4 +131,8 @@ private:
     };
     QHash<QString, PendingDiff> m_pendingDiffs;
     quint64 m_diffSeq = 0; // makes our own request ids unique
+
+    QStringList m_log;                        // ring buffer behind diagnostics()
+    static constexpr int kMaxLogLines = 300;  // kept in memory, oldest dropped
+    static constexpr int kMaxLoggedFrame = 600; // a frame is elided past this
 };

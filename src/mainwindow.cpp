@@ -932,9 +932,12 @@ MainWindow::MainWindow(const Config &cfg, const QStringList &nvimArgs, QWidget *
             if (!connected)
                 discardAgentDiffs();
         });
-        if (m_sideTerminal)
+        if (m_sideTerminal) {
             connect(m_sideTerminal, &TerminalPanel::diffJumpRequested,
                     this, &MainWindow::focusAgentDiff);
+            connect(m_sideTerminal, &TerminalPanel::agentLogRequested,
+                    this, &MainWindow::showAgentLog);
+        }
         // The keyboard route is Ctrl+Shift+, handled in eventFilter(); see the
         // comment there for why it is not a QShortcut and not Ctrl+Shift+D.
     }
@@ -964,9 +967,10 @@ MainWindow::MainWindow(const Config &cfg, const QStringList &nvimArgs, QWidget *
             // (rejected); unblock the CLI call that has been waiting on it.
             const QString tab = args.value(0).toString();
             const QString requestId = m_pendingDiffs.take(tab);
+            const bool saved = args.value(1).toString() == QLatin1String("saved");
             if (m_claudeIde && !requestId.isEmpty())
-                m_claudeIde->resolveDiff(requestId,
-                                         args.value(1).toString() == QLatin1String("saved"));
+                m_claudeIde->resolveDiff(requestId, saved,
+                                         saved ? args.value(2).toString() : QString());
             if (m_sideTerminal)
                 m_sideTerminal->setDiffPending(!m_pendingDiffs.isEmpty());
 #endif
@@ -1312,6 +1316,20 @@ void MainWindow::focusAgentDiff()
         leaveMaximized();
     m_nvim->request("nvim_exec_lua",
                     {QStringLiteral("return neobeam.agent_diff_focus()"), QVariantList{}});
+    m_grid->setFocus();
+}
+
+void MainWindow::showAgentLog()
+{
+    if (!m_nvim || !m_claudeIde)
+        return;
+    if (m_maximized == MaximizedPane::Terminal || m_maximized == MaximizedPane::SideTerminal)
+        leaveMaximized();
+    QVariantList lines;
+    for (const QString &line : m_claudeIde->diagnostics())
+        lines.append(line);
+    m_nvim->request("nvim_exec_lua",
+                    {QStringLiteral("return neobeam.agent_log_show(...)"), QVariantList{lines}});
     m_grid->setFocus();
 }
 

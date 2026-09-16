@@ -137,6 +137,9 @@ signals:
     void cwdBroadcastRequested();
     /// Emitted when the user clicks the diff button (see setDiffPending()).
     void diffJumpRequested();
+    /// Emitted when the user clicks the log button: show what the Claude
+    /// bridge has been doing.
+    void agentLogRequested();
 
 protected:
     void showEvent(QShowEvent *event) override;
@@ -204,6 +207,7 @@ private:
     QSplitter *m_splitter = nullptr;
     QToolBar *m_toolbar = nullptr;
     QAction *m_diffAct = nullptr;  // side panel only, greyed out until a diff is pending
+    QAction *m_logAct = nullptr;   // side panel only, opens the Claude bridge log
     TerminalConfig m_cfg;
     QString m_cwd;
     QString m_runningCommand; // exec command the currently running shells were started with

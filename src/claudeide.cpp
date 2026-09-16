@@ -3,6 +3,7 @@
 #include "logging.h"
 
 #include <QCoreApplication>
+#include <QDateTime>
 #include <QDir>
 #include <QFile>
 #include <QFileInfo>
@@ -67,6 +68,39 @@ ClaudeIdeServer::ClaudeIdeServer(const QString &ideName, QObject *parent)
             this, &ClaudeIdeServer::onNewConnection);
 }
 
+void ClaudeIdeServer::logLine(const QString &line)
+{
+    const QString stamped = QDateTime::currentDateTime().toString(QStringLiteral("HH:mm:ss.zzz"))
+                            + QLatin1Char(' ') + line;
+    qCDebug(nbClaude).noquote() << line;
+    m_log.append(stamped);
+    while (m_log.size() > kMaxLogLines)
+        m_log.removeFirst();
+}
+
+QStringList ClaudeIdeServer::diagnostics() const
+{
+    QStringList out;
+    out << QStringLiteral("Claude Code IDE bridge");
+    out << QStringLiteral("  state:      %1").arg(
+        m_port == 0 ? QStringLiteral("not listening")
+                    : QStringLiteral("listening on 127.0.0.1:%1").arg(m_port));
+    out << QStringLiteral("  lock file:  %1").arg(m_port == 0 ? QStringLiteral("-")
+                                                              : lockFilePath());
+    out << QStringLiteral("  ide name:   %1").arg(m_ideName);
+    out << QStringLiteral("  workspace:  %1").arg(m_workspaceDir);
+    out << QStringLiteral("  clients:    %1").arg(m_clients.size());
+    out << QStringLiteral("  pending diffs: %1").arg(m_pendingDiffs.size());
+    out << QStringLiteral("  env:        %1").arg(terminalEnvironment().join(QLatin1Char(' ')));
+    out << QString();
+    out << QStringLiteral("Events (newest last, %1 kept):").arg(kMaxLogLines);
+    if (m_log.isEmpty())
+        out << QStringLiteral("  (nothing yet - no client has connected)");
+    else
+        out << m_log;
+    return out;
+}
+
 ClaudeIdeServer::~ClaudeIdeServer()
 {
     removeLockFile();
@@ -103,7 +137,7 @@ bool ClaudeIdeServer::start(const QString &workspaceDir)
         m_authToken.clear();
         return false;
     }
-    qCDebug(nbClaude) << "listening on port" << m_port << "lock" << lockFilePath();
+    logLine(QStringLiteral("listening on 127.0.0.1:%1, lock %2").arg(m_port).arg(lockFilePath()));
     return true;
 }
 
@@ -136,8 +170,10 @@ void ClaudeIdeServer::onNewConnection()
             // listener is loopback-only either way.
             qWarning("Claude IDE bridge: client sent no %s header, accepting unverified",
                      kAuthHeader);
+            logLine(QStringLiteral("client sent no auth header, accepted unverified"));
         } else if (QString::fromLatin1(token) != m_authToken) {
             qWarning("Claude IDE bridge: rejected client with a bad auth token");
+            logLine(QStringLiteral("rejected a client with a bad auth token"));
             client->close(QWebSocketProtocol::CloseCodePolicyViolated,
                           QStringLiteral("invalid token"));
             client->deleteLater();
@@ -150,8 +186,8 @@ void ClaudeIdeServer::onNewConnection()
                 [this, client](const QString &message) { onTextMessage(client, message); });
         connect(client, &QWebSocket::disconnected, this,
                 [this, client]() { onDisconnected(client); });
-        qCDebug(nbClaude) << "client connected, subprotocol" << client->subprotocol()
-                          << "-" << m_clients.size() << "total";
+        logLine(QStringLiteral("client connected (subprotocol \"%1\"), %2 total")
+                    .arg(client->subprotocol()).arg(m_clients.size()));
         if (!wasConnected)
             emit connectedChanged(true);
     }
@@ -169,7 +205,7 @@ void ClaudeIdeServer::onDisconnected(QWebSocket *client)
         else
             ++it;
     }
-    qCDebug(nbClaude) << "client disconnected," << m_clients.size() << "left";
+    logLine(QStringLiteral("client disconnected, %1 left").arg(m_clients.size()));
     if (!isConnected())
         emit connectedChanged(false);
 }
@@ -178,7 +214,9 @@ void ClaudeIdeServer::onDisconnected(QWebSocket *client)
 
 void ClaudeIdeServer::onTextMessage(QWebSocket *client, const QString &message)
 {
-    qCDebug(nbClaude) << "<<" << message;
+    logLine(QStringLiteral("<< %1").arg(message.size() > kMaxLoggedFrame
+        ? message.left(kMaxLoggedFrame) + QStringLiteral(" ...(%1 bytes)").arg(message.size())
+        : message));
 
     QJsonParseError error;
     const QJsonDocument doc = QJsonDocument::fromJson(message.toUtf8(), &error);
@@ -338,21 +376,29 @@ bool ClaudeIdeServer::callTool(QWebSocket *client, const QJsonValue &id, const Q
     return false;
 }
 
-void ClaudeIdeServer::resolveDiff(const QString &requestId, bool accepted)
+void ClaudeIdeServer::resolveDiff(const QString &requestId, bool accepted, const QString &contents)
 {
     const auto entry = m_pendingDiffs.take(requestId);
     if (entry.client.isNull())
         return;
+    logLine(QStringLiteral("diff %1 %2").arg(requestId,
+        accepted ? QStringLiteral("accepted") : QStringLiteral("rejected")));
+    // On accept the CLI reads the saved content out of the second item and
+    // treats the edit as applied; one item alone makes it report the diff as
+    // not accepted.
     sendResult(entry.client, entry.id,
-               textResult(accepted ? QStringLiteral("FILE_SAVED")
-                                   : QStringLiteral("DIFF_REJECTED")));
+               accepted ? textResult(QStringLiteral("FILE_SAVED"), contents)
+                        : textResult(QStringLiteral("DIFF_REJECTED")));
 }
 
-QJsonObject ClaudeIdeServer::textResult(const QString &text)
+QJsonObject ClaudeIdeServer::textResult(const QString &text, const QString &extra)
 {
-    return QJsonObject{{QStringLiteral("content"), QJsonArray{
-        QJsonObject{{QStringLiteral("type"), QStringLiteral("text")},
-                    {QStringLiteral("text"), text}}}}};
+    QJsonArray content{QJsonObject{{QStringLiteral("type"), QStringLiteral("text")},
+                                   {QStringLiteral("text"), text}}};
+    if (!extra.isNull())
+        content.append(QJsonObject{{QStringLiteral("type"), QStringLiteral("text")},
+                                   {QStringLiteral("text"), extra}});
+    return QJsonObject{{QStringLiteral("content"), content}};
 }
 
 void ClaudeIdeServer::sendResult(QWebSocket *client, const QJsonValue &id,
@@ -367,7 +413,9 @@ void ClaudeIdeServer::sendResult(QWebSocket *client, const QJsonValue &id,
     };
     const QString payload = QString::fromUtf8(
         QJsonDocument(message).toJson(QJsonDocument::Compact));
-    qCDebug(nbClaude) << ">>" << payload;
+    logLine(QStringLiteral(">> %1").arg(payload.size() > kMaxLoggedFrame
+        ? payload.left(kMaxLoggedFrame) + QStringLiteral(" ...(%1 bytes)").arg(payload.size())
+        : payload));
     client->sendTextMessage(payload);
 }
 
@@ -384,7 +432,7 @@ void ClaudeIdeServer::sendError(QWebSocket *client, const QJsonValue &id, int co
     };
     const QString payload = QString::fromUtf8(
         QJsonDocument(frame).toJson(QJsonDocument::Compact));
-    qCDebug(nbClaude) << ">>" << payload;
+    logLine(QStringLiteral(">> %1").arg(payload));
     client->sendTextMessage(payload);
 }
 
@@ -469,7 +517,7 @@ bool ClaudeIdeServer::writeLockFile()
         stale.close();
         if (obj.value(QStringLiteral("ideName")).toString() == m_ideName
             && !processAlive(static_cast<qint64>(obj.value(QStringLiteral("pid")).toDouble()))) {
-            qCDebug(nbClaude) << "removing stale lock" << info.fileName();
+            logLine(QStringLiteral("removing stale lock %1").arg(info.fileName()));
             QFile::remove(info.absoluteFilePath());
         }
     }

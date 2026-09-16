@@ -123,7 +123,9 @@ A `claude` started in any of neobeam's terminals talks to the editor the way it 
 
 When Claude proposes a file change it opens as a real diff tab in the editor area, next to the side terminal: the file on disk on the left, the proposal on the right, with Neovim's own diff highlighting, `]c`/`[c` and `do`/`dp`. Writing the proposal buffer (`:w`) accepts the change, which writes the file and tells the CLI the edit landed. Closing the tab without writing rejects it. A file with unsaved changes is never overwritten: the diff is refused with a message and reported back as rejected.
 
-The side terminal's toolbar carries a **±** button that lights up while Claude is waiting on a diff; it and **Ctrl+Shift+,** jump to the diff tab from wherever focus is, the terminals included. The comma rather than a letter: a terminal reads Ctrl+Shift+D as Ctrl+D and sends EOF to whatever is running in it.
+The side terminal's toolbar also carries a **≡** button that opens the bridge's log in a split: listening port, lock file path, workspace, connected clients, and the recent JSON-RPC frames in both directions. That is the place to look when the CLI does not connect or a diff never appears. The same events go to the `neobeam.claude` logging category (`QT_LOGGING_RULES="neobeam.claude.debug=true"`).
+
+The **±** button lights up while Claude is waiting on a diff; it and **Ctrl+Shift+,** jump to the diff tab from wherever focus is, the terminals included. The comma rather than a letter: a terminal reads Ctrl+Shift+D as Ctrl+D and sends EOF to whatever is running in it.
 
 Turn the whole thing off with `[claude] enabled = false`, which removes the lock file, the listening port and the injected environment variables.
 

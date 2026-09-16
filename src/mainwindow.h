@@ -102,6 +102,9 @@ private:
     void focusAgentDiff();
     /// Drop every pending diff, e.g. when the client that asked for them left.
     void discardAgentDiffs();
+    /// Show the bridge's state and recent protocol frames in a scratch buffer
+    /// (side terminal log button).
+    void showAgentLog();
 #endif
 
     /// Which pane Ctrl+Shift+X is currently giving the whole window to.

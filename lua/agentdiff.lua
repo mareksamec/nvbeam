@@ -18,8 +18,11 @@ neobeam = neobeam or {}
 local diffs = {}
 neobeam._agent_diffs = diffs
 
---- Report the outcome of one diff back to neobeam, at most once per diff.
-local function resolve(tab_name, result)
+--- Report the outcome of one diff back to neobeam, at most once per diff. On
+--- accept the saved text travels with it: the CLI wants the content that was
+--- actually written, which is not necessarily what it proposed (the user may
+--- have edited the buffer first).
+local function resolve(tab_name, result, contents)
   local entry = diffs[tab_name]
   if entry then
     if entry.resolved then
@@ -28,7 +31,7 @@ local function resolve(tab_name, result)
     entry.resolved = true
   end
   if channel and channel > 0 then
-    vim.rpcnotify(channel, 'neobeam_diff_result', tab_name, result)
+    vim.rpcnotify(channel, 'neobeam_diff_result', tab_name, result, contents or '')
   end
 end
 
@@ -137,10 +140,11 @@ function neobeam.agent_diff_open(old_path, new_path, contents, tab_name)
       if target_path == '' then
         return
       end
+      local lines = vim.api.nvim_buf_get_lines(buf, 0, -1, false)
       vim.fn.mkdir(vim.fn.fnamemodify(target_path, ':h'), 'p')
-      vim.fn.writefile(vim.api.nvim_buf_get_lines(buf, 0, -1, false), target_path)
+      vim.fn.writefile(lines, target_path)
       vim.bo[buf].modified = false
-      resolve(tab_name, 'saved')
+      resolve(tab_name, 'saved', table.concat(lines, '\n'))
       neobeam.agent_diff_close(tab_name)
       vim.cmd('checktime')
     end,
@@ -157,5 +161,49 @@ function neobeam.agent_diff_open(old_path, new_path, contents, tab_name)
 
   vim.notify('neobeam: ' .. tab_name .. '  (:w accepts, closing the tab rejects)',
     vim.log.levels.INFO)
+  return true
+end
+
+--- Show the bridge's diagnostics in a scratch buffer, in a vertical split on
+--- the right. Reuses the same buffer and window on every call, so the log
+--- button refreshes what is already open instead of stacking splits.
+function neobeam.agent_log_show(lines)
+  local name = 'neobeam://claude-log'
+  local buf
+  for _, b in ipairs(vim.api.nvim_list_bufs()) do
+    if vim.api.nvim_buf_is_valid(b) and vim.api.nvim_buf_get_name(b):sub(-#name) == name then
+      buf = b
+      break
+    end
+  end
+  if not buf then
+    buf = vim.api.nvim_create_buf(false, true)
+    vim.api.nvim_buf_set_name(buf, name)
+    vim.bo[buf].buftype = 'nofile'
+    vim.bo[buf].swapfile = false
+    vim.bo[buf].bufhidden = 'hide'
+  end
+
+  vim.bo[buf].modifiable = true
+  vim.api.nvim_buf_set_lines(buf, 0, -1, false, lines)
+  vim.bo[buf].modifiable = false
+
+  local win
+  for _, w in ipairs(vim.api.nvim_tabpage_list_wins(0)) do
+    if vim.api.nvim_win_get_buf(w) == buf then
+      win = w
+      break
+    end
+  end
+  if not win then
+    vim.cmd('botright vsplit')
+    win = vim.api.nvim_get_current_win()
+    vim.api.nvim_win_set_buf(win, buf)
+    vim.wo[win].wrap = false
+    vim.wo[win].number = false
+  end
+  vim.api.nvim_set_current_win(win)
+  -- Follow the tail, which is where a freshly logged event lands.
+  vim.api.nvim_win_set_cursor(win, { vim.api.nvim_buf_line_count(buf), 0 })
   return true
 end

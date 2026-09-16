@@ -400,6 +400,12 @@
     - `openDiff` blocks the CLI until `resolveDiff()`, which is what makes accept/reject
       meaningful; pending requests are dropped when their client disconnects, and the open tabs
       closed with them.
+    - Accepting must answer with two content items, `FILE_SAVED` plus the text actually written
+      (the CLI reads `F[1].text`); one item alone makes it treat the diff as not accepted, so
+      `lua/agentdiff.lua` sends the saved buffer back with the result.
+    - `ClaudeIdeServer::diagnostics()` keeps the last 300 events (connections, every frame in and
+      out, elided past 600 chars) plus the current port/lock/workspace/client state; the side
+      terminal's `≡` button renders them into a `neobeam://claude-log` scratch buffer in a split.
     - Side terminal toolbar gains a `±` button, greyed out until a diff is pending, plus
       Ctrl+Shift+, (handled in `MainWindow::eventFilter` like Ctrl+Shift+B, since QTermWidget eats
       Ctrl+key before shortcuts fire; not Ctrl+Shift+D, which a terminal turns into EOF). Opening a diff leaves a maximized terminal first, otherwise it would land in a
