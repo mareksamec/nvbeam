@@ -28,10 +28,10 @@ This task adds that second view to neobeam. The two complement each other:
 
 - No accept/reject. The changes are already written; undoing them is git's job.
 - No new diff engine. Neovim renders it, as in task 003.
-- No worktree watcher. The view refreshes when it is opened, not continuously.
-  A file written by an agent touches neither `.git` nor any nvim buffer, so a
-  live refresh would need a recursive filesystem watch over the project, which
-  is a much larger change than this view is worth.
+- No filesystem watcher. A file written by an agent touches neither `.git` nor
+  any nvim buffer, and inotify does not recurse, so watching a project tree
+  means one watch per directory and a rebuild on every mkdir. The view polls
+  git instead; see "Staying current" below for what keeps that cheap.
 
 ## Rendering
 
@@ -46,12 +46,35 @@ them, and a file an agent has just created is exactly the interesting case).
 Both live in `lua/changereview.lua`, behind one entry point:
 
 ```
-neobeam.change_review_open(base)   -- base: "" (worktree vs HEAD) or a git revision range
+neobeam.change_review_open(base, refresh_ms)  -- base: "" (worktree vs HEAD) or a git revision range
 ```
 
 It reuses whatever it opened last time rather than stacking tabs: an existing
 diffview view is focused and refreshed (`lib.views`, matched on `view.tabpage`),
 and the fallback buffer is re-rendered in place.
+
+## Staying current
+
+An open view refreshes itself, so changes an agent writes appear without
+pressing anything. The loop is a `vim.uv` timer started when the view opens and
+stopped when it goes away, and it is bounded on three sides:
+
+- It runs git only while the view is the current tab. A review left open in a
+  background tab costs nothing; returning to it (`TabEnter`, `FocusGained`)
+  checks immediately instead of waiting out the interval.
+- Git runs through `vim.system`, never `systemlist`, so a slow repository
+  cannot stall typing. A tick that is still running blocks the next one.
+- The output is compared against what was last rendered, and the buffer is only
+  rewritten when it differs. A quiet repo costs one `git diff` per interval and
+  no redraw. On redraw each window's cursor is restored, so a refresh never
+  moves the line being read.
+
+`[ui] review_refresh_ms` sets the interval (default 2000, floor 250); 0 turns
+the loop off and leaves the button refreshing on press.
+
+Losing the view is not always terminal: a tick can fire while `:tabnew` is
+still running, before the window has its buffer. The loop tolerates
+`MISSING_TICKS` consecutive misses before it stops.
 
 ## Base revision
 
@@ -99,10 +122,17 @@ the bridge disabled, with Codex, or with an editor the user drives themselves.
 4. In a directory that is not a repository, the user gets a message, not an
    error trace.
 5. `review_base = "main...HEAD"` shows the branch against its base.
+6. With the view open, a file written by another process appears within the
+   refresh interval; one written while the view sits in a background tab
+   appears on returning to it; `review_refresh_ms = 0` leaves it stale until
+   the button is pressed again.
 
 ## Risks
 
 - diffview's `lib.views` is not a documented API. Every call into it is wrapped
   in `pcall`, and failure degrades to the built-in fallback.
-- A very large diff in the fallback buffer is one `systemlist` into memory. The
-  output is capped, with the remainder reported as a trailing line.
+- A very large diff in the fallback buffer is one `git diff` read into memory.
+  The output is capped, with the remainder reported as a trailing line.
+- The refresh loop keeps running while the view is open. It stops when the view
+  is closed, and skips its git run while the view is not the current tab, but a
+  review left open on the current tab does run git every interval.

@@ -418,6 +418,11 @@
       `lua/changereview.lua` drives diffview.nvim when it is loadable (existing view focused and
       refreshed via `lib.views`, not stacked) and otherwise renders `git diff` into a
       `neobeam://changes` scratch buffer, folded per file, with untracked files appended.
+    - An open view refreshes itself on a `vim.uv` timer (`[ui] review_refresh_ms`, default 2000,
+      0 disables): git runs through `vim.system` and only while the view is the current tab,
+      `TabEnter`/`FocusGained` check immediately, and the buffer is rewritten only when the diff
+      text changed, cursors preserved. There is no filesystem watcher: an agent's write touches
+      neither `.git` nor an nvim buffer and inotify does not recurse.
     - Side terminal toolbar gains a `◧` button plus Ctrl+Shift+. (same `eventFilter` route as
       Ctrl+Shift+,). Base revision from `[ui] review_base`; empty means the worktree against HEAD.
     - Not behind `NEOBEAM_HAS_CLAUDE_IDE`: it is pure git and works with the bridge built out.

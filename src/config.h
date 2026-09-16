@@ -87,6 +87,10 @@ struct Config {
     // HEAD, which is what an agent that has not committed yet has produced;
     // "main...HEAD" reviews the whole branch instead. Passed to git as written.
     QString reviewBase;
+    // How often an open review re-checks git, in milliseconds; 0 refreshes
+    // only when the view is opened. The check runs git only while the view is
+    // the current tab, and redraws only when the diff text changed.
+    int reviewRefreshMs = 2000;
     QString accentColor = "#50fa7b";  // greenish accent for native elements
     QString statuslineDivider = "powerline"; // "powerline", "pipe", "none"
     QString focusBorderColor = "#61afef"; // 1px border around the focused grid/terminal pane

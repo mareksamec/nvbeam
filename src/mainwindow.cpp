@@ -1301,9 +1301,12 @@ void MainWindow::openChangeReview()
     // maximized, and the review is rendered in it.
     if (m_maximized == MaximizedPane::Terminal || m_maximized == MaximizedPane::SideTerminal)
         leaveMaximized();
+    // The view keeps itself current from there on (lua/changereview.lua):
+    // an agent writing a file touches neither .git nor an nvim buffer, so
+    // there is no event to drive this from.
     m_nvim->request("nvim_exec_lua",
                     {QStringLiteral("return neobeam.change_review_open(...)"),
-                     QVariantList{m_cfg.reviewBase}});
+                     QVariantList{m_cfg.reviewBase, m_cfg.reviewRefreshMs}});
     m_grid->setFocus();
 }
 

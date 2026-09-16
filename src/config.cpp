@@ -154,7 +154,8 @@ const KnownSection kKnownSections[] = {
     {"side_terminal", {"width", "font", "font_size"}},
     {"claude", {"enabled", "ide_name"}},
     {"ui", {"ext_popupmenu", "ext_tabline", "ext_messages", "bufferline", "statusline",
-            "git_status", "gitsigns_branch", "review_base", "accent_color", "statusline_divider",
+            "git_status", "gitsigns_branch", "review_base", "review_refresh_ms",
+            "accent_color", "statusline_divider",
             "focus_border_color", "window_title", "branch_switcher_font",
             "branch_switcher_font_size"}},
     {"mouse", {"terminal_selection", "auto_copy", "selection_color"}},
@@ -351,6 +352,7 @@ Config Config::load(const QString &customPath, QList<ConfigIssue> *issues)
                 "# gitsigns_branch = false  # take the branch name from gitsigns instead of the built-in git provider\n"
                 "# review_base = \"\"  # change-review view (side terminal button, Ctrl+Shift+.):\n"
                 "#                    # empty diffs the worktree against HEAD, \"main...HEAD\" the whole branch\n"
+                "# review_refresh_ms = 2000  # how often an open review re-checks git; 0 = only when opened\n"
                 "# accent_color = \"#50fa7b\"\n"
                 "# statusline_divider = \"powerline\"  # powerline, pipe, none\n"
                 "# focus_border_color = \"#61afef\"  # 1px border around the focused grid/terminal pane\n"
@@ -450,6 +452,13 @@ Config Config::load(const QString &customPath, QList<ConfigIssue> *issues)
             readBool(*ui, "ui", "git_status", cfg.uiGitStatus, issues);
             readBool(*ui, "ui", "gitsigns_branch", cfg.uiGitsignsBranch, issues);
             readString(*ui, "ui", "review_base", cfg.reviewBase, issues);
+            if (readInt(*ui, "ui", "review_refresh_ms", cfg.reviewRefreshMs, issues)
+                && cfg.reviewRefreshMs < 0) {
+                report(issues, ConfigIssue::Warning,
+                       QStringLiteral("[ui] review_refresh_ms: negative value, "
+                                      "refreshing only on open"));
+                cfg.reviewRefreshMs = 0;
+            }
             QString divider;
             if (readString(*ui, "ui", "statusline_divider", divider, issues)) {
                 if (divider == "powerline" || divider == "pipe" || divider == "none")

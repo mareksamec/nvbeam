@@ -136,6 +136,8 @@ The diff above is an approval prompt, so it only appears when the CLI asks for p
 
 With [diffview.nvim](https://github.com/sindrets/diffview.nvim) installed that is a diffview tab, a file list with per-file counts opening into side-by-side diffs; pressing again refreshes it instead of opening a second one. Without it, neobeam renders `git diff` itself in a scratch buffer, one fold per file (`zM` collapses to the file list), with untracked files listed at the end.
 
+An open review keeps itself current, so what an agent writes shows up without pressing anything. It only runs git while it is the tab you are looking at, and only redraws when the diff actually changed, with the cursor kept where it was. `[ui] review_refresh_ms` sets the interval in milliseconds (default 2000); 0 turns it off and leaves the button refreshing on press.
+
 The comparison is the worktree against `HEAD` by default. Set `[ui] review_base = "main...HEAD"` to review the whole branch against its base instead; the value is passed to git as written.
 
 ### Git branch switcher
