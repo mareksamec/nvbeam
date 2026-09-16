@@ -110,6 +110,7 @@ Any unrecognized arguments are passed directly to the embedded Neovim process.
 | Ctrl+Shift+B | Toggle the git branch switcher, from anywhere in the window including inside a terminal (also opens by clicking the statusline's git segment) |
 | Ctrl+Shift+L | Open the link in the focused terminal's selection |
 | Ctrl+Shift+, | Jump to the diff Claude is waiting on (no-op when there is none) |
+| Ctrl+Shift+. | Review the changes an agent has already written (git diff of the worktree) |
 
 ### Project switcher
 
@@ -128,6 +129,14 @@ The side terminal's toolbar also carries a **≡** button that opens the bridge'
 The **±** button lights up while Claude is waiting on a diff; it and **Ctrl+Shift+,** jump to the diff tab from wherever focus is, the terminals included. The comma rather than a letter: a terminal reads Ctrl+Shift+D as Ctrl+D and sends EOF to whatever is running in it.
 
 Turn the whole thing off with `[claude] enabled = false`, which removes the lock file, the listening port and the injected environment variables.
+
+### Change review
+
+The diff above is an approval prompt, so it only appears when the CLI asks for permission. In auto-accept mode nothing is asked and no diff is sent, and an agent that is not Claude sends nothing either way. The **◧** button on the side terminal and **Ctrl+Shift+.** cover that case from the other end: they show the changes already written to the worktree, taken from git rather than from any agent.
+
+With [diffview.nvim](https://github.com/sindrets/diffview.nvim) installed that is a diffview tab, a file list with per-file counts opening into side-by-side diffs; pressing again refreshes it instead of opening a second one. Without it, neobeam renders `git diff` itself in a scratch buffer, one fold per file (`zM` collapses to the file list), with untracked files listed at the end.
+
+The comparison is the worktree against `HEAD` by default. Set `[ui] review_base = "main...HEAD"` to review the whole branch against its base instead; the value is passed to git as written.
 
 ### Git branch switcher
 

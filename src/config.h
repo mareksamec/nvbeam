@@ -82,6 +82,11 @@ struct Config {
                                       // becomes a required plugin for the branch to show at all
     QString uiWindowTitle;            // window title template: %p project, %d cwd (~), %D cwd,
                                       // %f file name, %F file path (~), %% literal; empty = default title
+    // Revision range the change-review view diffs against (side terminal
+    // review button, lua/changereview.lua). Empty means the worktree against
+    // HEAD, which is what an agent that has not committed yet has produced;
+    // "main...HEAD" reviews the whole branch instead. Passed to git as written.
+    QString reviewBase;
     QString accentColor = "#50fa7b";  // greenish accent for native elements
     QString statuslineDivider = "powerline"; // "powerline", "pipe", "none"
     QString focusBorderColor = "#61afef"; // 1px border around the focused grid/terminal pane

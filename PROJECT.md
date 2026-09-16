@@ -412,6 +412,16 @@
       hidden grid. New `[claude]` section: `enabled`, `ide_name`. Optional at build time
       (`NEOBEAM_CLAUDE_IDE`/`NEOBEAM_HAS_CLAUDE_IDE`, Qt6 WebSockets), like the terminal panel.
 
+- [x] **Change review, independent of the bridge** (`tasks/task-004-change-review.md`).
+    - `openDiff` is the CLI's approval surface, so auto-accept and bypass modes never send one.
+      The review view answers the same question from git instead: what is already on disk.
+      `lua/changereview.lua` drives diffview.nvim when it is loadable (existing view focused and
+      refreshed via `lib.views`, not stacked) and otherwise renders `git diff` into a
+      `neobeam://changes` scratch buffer, folded per file, with untracked files appended.
+    - Side terminal toolbar gains a `◧` button plus Ctrl+Shift+. (same `eventFilter` route as
+      Ctrl+Shift+,). Base revision from `[ui] review_base`; empty means the worktree against HEAD.
+    - Not behind `NEOBEAM_HAS_CLAUDE_IDE`: it is pure git and works with the bridge built out.
+
 ### Codex (ChatGPT)
 - [ ] Same for Codex CLI if possible. **Parked, not feasible as stated.** Since the app-server
   split the interactive `codex` TUI is itself a client of a separate agent process and exposes

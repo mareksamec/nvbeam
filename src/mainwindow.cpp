@@ -365,6 +365,12 @@ MainWindow::MainWindow(const Config &cfg, const QStringList &nvimArgs, QWidget *
     connectCwdBroadcast(m_terminal);
     connectCwdBroadcast(m_sideTerminal);
 
+    // Side terminal review button: the agents that write the changes run
+    // there. Not tied to the Claude bridge, which is why it is wired here
+    // rather than next to the diff button.
+    connect(m_sideTerminal, &TerminalPanel::changeReviewRequested,
+            this, &MainWindow::openChangeReview);
+
     // Paste shortcuts: route to terminal or nvim depending on focus
     auto pasteHandler = [this]() {
         if (m_terminal->isVisible() && m_terminal->isAncestorOf(focusWidget())) {
@@ -583,7 +589,8 @@ MainWindow::MainWindow(const Config &cfg, const QStringList &nvimArgs, QWidget *
             // define functions in a `neobeam` table, and the poll timers call
             // tiny `return neobeam.*()` chunks instead of resending and
             // recompiling whole files on every fire.
-            for (const char *script : {"statusline.lua", "bufferline.lua", "minimap.lua"}) {
+            for (const char *script : {"statusline.lua", "bufferline.lua", "minimap.lua",
+                                       "changereview.lua"}) {
                 const QString lua = loadLua(QString::fromLatin1(script));
                 if (!lua.isEmpty())
                     m_nvim->request("nvim_exec_lua", {lua, QVariantList{}});
@@ -1103,6 +1110,15 @@ bool MainWindow::eventFilter(QObject *watched, QEvent *event)
             toggleBranchSwitcher();
             return true;
         }
+        // Ctrl+Shift+. opens the review of what an agent already wrote, next
+        // to Ctrl+Shift+, on the keyboard because the two views are the pair.
+        // Handled here for the same reason: QTermWidget takes Ctrl+key presses
+        // before a QShortcut sees them.
+        if (ke->key() == Qt::Key_Period
+            && ke->modifiers() == (Qt::ControlModifier | Qt::ShiftModifier)) {
+            openChangeReview();
+            return true;
+        }
 #ifdef NEOBEAM_HAS_CLAUDE_IDE
         // Ctrl+Shift+, jumps to the diff Claude is waiting on, from anywhere
         // in the window. Same reason as Ctrl+Shift+B for being handled here
@@ -1275,6 +1291,20 @@ static QString tildify(const QString &path)
     if (path.startsWith(home + QLatin1Char('/')))
         return QLatin1Char('~') + path.mid(home.size());
     return path;
+}
+
+void MainWindow::openChangeReview()
+{
+    if (!m_nvim)
+        return;
+    // Same reason as openAgentDiff(): the grid is hidden while a terminal is
+    // maximized, and the review is rendered in it.
+    if (m_maximized == MaximizedPane::Terminal || m_maximized == MaximizedPane::SideTerminal)
+        leaveMaximized();
+    m_nvim->request("nvim_exec_lua",
+                    {QStringLiteral("return neobeam.change_review_open(...)"),
+                     QVariantList{m_cfg.reviewBase}});
+    m_grid->setFocus();
 }
 
 #ifdef NEOBEAM_HAS_CLAUDE_IDE

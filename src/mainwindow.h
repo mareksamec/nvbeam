@@ -91,6 +91,12 @@ private:
     /// is a no-op.
     void resizeNvimGrid(int cols, int rows);
 
+    /// Show the changes an agent has already written to the worktree
+    /// (lua/changereview.lua): side terminal review button and Ctrl+Shift+.
+    /// Reads git, so unlike openAgentDiff() it works in auto-accept mode and
+    /// with the Claude bridge built out.
+    void openChangeReview();
+
 #ifdef NEOBEAM_HAS_CLAUDE_IDE
     /// Turn a file change proposed by Claude into a Neovim diff tab
     /// (lua/agentdiff.lua) and remember which bridge request the answer

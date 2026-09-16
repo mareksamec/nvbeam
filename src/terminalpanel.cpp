@@ -240,6 +240,12 @@ TerminalPanel::TerminalPanel(const TerminalConfig &cfg, QWidget *parent)
         m_diffAct->setToolTip("Jump to the proposed diff (Ctrl+Shift+,)");
         m_diffAct->setEnabled(false);
         connect(m_diffAct, &QAction::triggered, this, &TerminalPanel::diffJumpRequested);
+        // Review of what the agent has already written. Always enabled: it
+        // reads git rather than waiting on a request from a CLI, so unlike the
+        // diff button there is no pending state to gate it on.
+        auto *reviewAct = m_toolbar->addAction("◧");
+        reviewAct->setToolTip("Review changes (Ctrl+Shift+.)");
+        connect(reviewAct, &QAction::triggered, this, &TerminalPanel::changeReviewRequested);
         // Always enabled: the log is most wanted exactly when nothing else is
         // happening and the question is why.
         m_logAct = m_toolbar->addAction("≡");

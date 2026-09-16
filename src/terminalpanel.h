@@ -140,6 +140,9 @@ signals:
     /// Emitted when the user clicks the log button: show what the Claude
     /// bridge has been doing.
     void agentLogRequested();
+    /// Emitted when the user clicks the review button: show the changes an
+    /// agent has already written (git, not the IDE bridge).
+    void changeReviewRequested();
 
 protected:
     void showEvent(QShowEvent *event) override;
