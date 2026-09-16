@@ -902,6 +902,30 @@ MainWindow::MainWindow(const Config &cfg, const QStringList &nvimArgs, QWidget *
         });
         connect(m_claudeIde, &ClaudeIdeServer::closeAllDiffTabsRequested,
                 this, &MainWindow::discardAgentDiffs);
+        // Claude pointing the editor at a file, and asking for one to be
+        // written before it reads it. Both go through nvim, which owns the
+        // buffers.
+        connect(m_claudeIde, &ClaudeIdeServer::openFileRequested, this, [this](const QString &path) {
+            if (path.isEmpty())
+                return;
+            m_nvim->request("nvim_cmd", {QVariantMap{{"cmd", "edit"},
+                                                     {"args", QVariantList{path}}},
+                                         QVariantMap{}});
+        });
+        connect(m_claudeIde, &ClaudeIdeServer::saveDocumentRequested, this,
+                [this](const QString &path) {
+            if (path.isEmpty())
+                return;
+            // `update` writes only when the buffer is actually modified, and
+            // bufnr() keeps it to a buffer nvim already has open.
+            m_nvim->request("nvim_exec_lua",
+                            {QStringLiteral("local p = ...\n"
+                                            "local b = vim.fn.bufnr(p)\n"
+                                            "if b ~= -1 and vim.bo[b].modified then\n"
+                                            "  vim.api.nvim_buf_call(b, function() vim.cmd('update') end)\n"
+                                            "end"),
+                             QVariantList{path}});
+        });
         // The client that asked for these diffs is gone, so nothing can answer
         // them any more.
         connect(m_claudeIde, &ClaudeIdeServer::connectedChanged, this, [this](bool connected) {

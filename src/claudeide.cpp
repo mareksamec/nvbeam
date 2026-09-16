@@ -23,8 +23,14 @@ namespace {
 constexpr auto kEnvPort = "CLAUDE_CODE_SSE_PORT";
 constexpr auto kEnvEnable = "ENABLE_IDE_INTEGRATION";
 
-/// Handshake header carrying the lock file's authToken back to us.
+/// Handshake header carrying the lock file's authToken back to us. The CLI
+/// spells it X-Claude-Code-Ide-Authorization; header lookup is case-insensitive.
 constexpr auto kAuthHeader = "x-claude-code-ide-authorization";
+
+/// WebSocket subprotocol the CLI requests (`protocols: ["mcp"]`). A 101 that
+/// does not echo it makes the client drop the connection immediately, which is
+/// what "connected, then disconnected" looks like from the CLI side.
+constexpr auto kSubprotocol = "mcp";
 
 /// MCP protocol version answered to initialize when the client names none.
 constexpr auto kProtocolVersion = "2025-06-18";
@@ -56,6 +62,7 @@ ClaudeIdeServer::ClaudeIdeServer(const QString &ideName, QObject *parent)
     , m_server(QStringLiteral("neobeam"), QWebSocketServer::NonSecureMode)
     , m_ideName(ideName.isEmpty() ? QStringLiteral("neobeam") : ideName)
 {
+    m_server.setSupportedSubprotocols({QString::fromLatin1(kSubprotocol)});
     connect(&m_server, &QWebSocketServer::newConnection,
             this, &ClaudeIdeServer::onNewConnection);
 }
@@ -143,7 +150,8 @@ void ClaudeIdeServer::onNewConnection()
                 [this, client](const QString &message) { onTextMessage(client, message); });
         connect(client, &QWebSocket::disconnected, this,
                 [this, client]() { onDisconnected(client); });
-        qCDebug(nbClaude) << "client connected," << m_clients.size() << "total";
+        qCDebug(nbClaude) << "client connected, subprotocol" << client->subprotocol()
+                          << "-" << m_clients.size() << "total";
         if (!wasConnected)
             emit connectedChanged(true);
     }
@@ -294,6 +302,38 @@ bool ClaudeIdeServer::callTool(QWebSocket *client, const QJsonValue &id, const Q
         return true;
     }
 
+    if (name == QLatin1String("openFile")) {
+        emit openFileRequested(args.value(QStringLiteral("filePath")).toString());
+        *result = textResult(QStringLiteral("FILE_OPENED"));
+        return true;
+    }
+
+    if (name == QLatin1String("saveDocument")) {
+        emit saveDocumentRequested(args.value(QStringLiteral("filePath")).toString());
+        *result = textResult(QStringLiteral("DOCUMENT_SAVED"));
+        return true;
+    }
+
+    // Answered rather than left to error: the CLI probes these during a normal
+    // session and an unknown-method reply is noise. Neobeam does not track a
+    // selection or an editor list for Claude yet, so the answers are empty
+    // rather than invented.
+    if (name == QLatin1String("getCurrentSelection")
+        || name == QLatin1String("getLatestSelection")) {
+        *result = textResult(QStringLiteral("{\"success\":false,\"message\":\"No selection\"}"));
+        return true;
+    }
+    if (name == QLatin1String("getOpenEditors")) {
+        *result = textResult(QStringLiteral("{\"tabs\":[]}"));
+        return true;
+    }
+    if (name == QLatin1String("checkDocumentDirty")) {
+        // nvim writes through neobeam, so anything Claude is about to read is
+        // what is on disk as far as this bridge can tell.
+        *result = textResult(QStringLiteral("{\"success\":true,\"isDirty\":false}"));
+        return true;
+    }
+
     sendError(client, id, -32601, QStringLiteral("Unknown tool: %1").arg(name));
     return false;
 }
@@ -383,6 +423,21 @@ QJsonArray ClaudeIdeServer::toolDescriptors()
              QJsonObject{}, QJsonArray{}),
         tool("getDiagnostics", "Language diagnostics for the workspace",
              QJsonObject{{QStringLiteral("uri"), stringProp}}, QJsonArray{}),
+        tool("openFile", "Open a file in the editor",
+             QJsonObject{{QStringLiteral("filePath"), stringProp}},
+             QJsonArray{QStringLiteral("filePath")}),
+        tool("saveDocument", "Write out the given file",
+             QJsonObject{{QStringLiteral("filePath"), stringProp}},
+             QJsonArray{QStringLiteral("filePath")}),
+        tool("getCurrentSelection", "The selection in the active editor",
+             QJsonObject{}, QJsonArray{}),
+        tool("getLatestSelection", "The most recent selection",
+             QJsonObject{}, QJsonArray{}),
+        tool("getOpenEditors", "Files currently open in the editor",
+             QJsonObject{}, QJsonArray{}),
+        tool("checkDocumentDirty", "Whether the given file has unsaved changes",
+             QJsonObject{{QStringLiteral("filePath"), stringProp}},
+             QJsonArray{QStringLiteral("filePath")}),
     };
 }
 

@@ -70,6 +70,10 @@ signals:
                            const QString &tabName);
     void closeTabRequested(const QString &tabName);
     void closeAllDiffTabsRequested();
+    /// Claude asked the editor to open a file (a reference it wants shown).
+    void openFileRequested(const QString &path);
+    /// Claude asked the editor to write out a file it is about to read.
+    void saveDocumentRequested(const QString &path);
 
 private:
     /// Validate the handshake token and start reading frames.

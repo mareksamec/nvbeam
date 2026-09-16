@@ -71,7 +71,7 @@ restore_terminal = true  # terminal split count, proportions, height, expanded s
 # name = "myproject"      # optional display name (default: folder name)
 # side_command = "claude" # optional command for the side terminal in this project
 #
-# [[projects]]
-# path = "~/work/otherproject"
-# name = "otherproject"
-# side_command = "nanocoder"
+[[projects]]
+path = "~/nosync-Trustsoft/personal/prime-rts-claude/"
+name = "Prime claude"
+side_command = "claude-personal --continue"

@@ -382,6 +382,12 @@
       (`initialize`/`tools/list`/`tools/call`) and a bare JSON-RPC method named after the tool are
       accepted, since the reverse-engineered references disagree on which the CLI sends. Every
       frame is logged under `neobeam.claude`.
+    - The CLI opens the socket as `new WebSocket(url, {protocols: ["mcp"], headers: {"X-Claude-Code-Ide-Authorization": token}})`
+      (verified in the 2.1.273 binary), so the server must echo the `mcp` subprotocol
+      (`QWebSocketServer::setSupportedSubprotocols`). Without it the handshake completes and the
+      client drops the connection at once, which shows up as "neobeam disconnected". The same code
+      also shows lock file discovery: valid when the port matches `CLAUDE_CODE_SSE_PORT` or the cwd
+      is inside `workspaceFolders`.
     - No process detection: `TerminalConfig::extraEnvironment` injects `CLAUDE_CODE_SSE_PORT` and
       `ENABLE_IDE_INTEGRATION` into every terminal neobeam spawns, so any alias or wrapper
       connects by itself, and "a client is connected" is the running signal. `setEnvironment()`
