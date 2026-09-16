@@ -152,6 +152,7 @@ const KnownSection kKnownSections[] = {
                   "word_characters", "antialiasing", "hinting", "scrollback",
                   "refresh_prompt_on_git_change"}},
     {"side_terminal", {"width", "font", "font_size"}},
+    {"claude", {"enabled", "ide_name"}},
     {"ui", {"ext_popupmenu", "ext_tabline", "ext_messages", "bufferline", "statusline",
             "git_status", "gitsigns_branch", "accent_color", "statusline_divider",
             "focus_border_color", "window_title", "branch_switcher_font",
@@ -334,6 +335,12 @@ Config Config::load(const QString &customPath, QList<ConfigIssue> *issues)
                 "# font = \"\"  # side terminal font (empty = use terminal font)\n"
                 "# font_size = 0  # side terminal font size (0 = use terminal font size)\n"
                 "\n"
+                "# [claude]\n"
+                "# enabled = true  # let a `claude` running in any neobeam terminal connect back to\n"
+                "#                 # the editor (loopback WebSocket + ~/.claude/ide lock file), so its\n"
+                "#                 # proposed edits open as a diff instead of being applied blind\n"
+                "# ide_name = \"neobeam\"  # name the CLI shows for this editor in /ide\n"
+                "\n"
                 "# [ui]\n"
                 "# ext_popupmenu = true\n"
                 "# ext_tabline = true\n"
@@ -424,6 +431,11 @@ Config Config::load(const QString &customPath, QList<ConfigIssue> *issues)
                 cfg.sideTerminalWidth = qMax(150, cfg.sideTerminalWidth);
             readString(*side, "side_terminal", "font", cfg.sideTerminalFont, issues);
             readInt(*side, "side_terminal", "font_size", cfg.sideTerminalFontSize, issues);
+        }
+
+        if (const auto *claude = sectionTable(data, "claude")) {
+            readBool(*claude, "claude", "enabled", cfg.claudeIdeEnabled, issues);
+            readString(*claude, "claude", "ide_name", cfg.claudeIdeName, issues);
         }
 
         if (const auto *ui = sectionTable(data, "ui")) {

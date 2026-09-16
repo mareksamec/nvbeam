@@ -13,3 +13,4 @@ Q_DECLARE_LOGGING_CATEGORY(nbMessages) // neobeam.messages — ext_messages msg_
 Q_DECLARE_LOGGING_CATEGORY(nbTitle)    // neobeam.title   — window title recomputation (cwd/project changes)
 Q_DECLARE_LOGGING_CATEGORY(nbFocus)    // neobeam.focus   — FocusGained/FocusLost forwarded to nvim
 Q_DECLARE_LOGGING_CATEGORY(nbSession)  // neobeam.session — startup restore decisions (terminal panels)
+Q_DECLARE_LOGGING_CATEGORY(nbClaude)   // neobeam.claude  — Claude Code IDE bridge frames (every JSON-RPC message)

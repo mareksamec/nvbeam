@@ -373,14 +373,39 @@
 ## Side TERM - AI agent features
 
 ### Claude
-[ ] **Support diff view**
-- IF Claude CLI supports it (does it have some api/control interface?) Enable if claude is running in the side term (how to do the detection properly? E.g. I use alias claude and claude-personal for personal account)
-- (available in Claude Code cloud and some editors like Zed)
-- Diff view can be expanded next to the side term
-- Add button and a keyboard shortcut for it
+- [x] **Support diff view** (plans: `tasks/task-002-claude-ide-bridge.md`, `tasks/task-003-claude-diff-view.md`)
+    - Claude Code's IDE integration is a WebSocket/JSON-RPC contract any editor can host, the same
+      one the VSCode and JetBrains extensions host. `ClaudeIdeServer` (`src/claudeide.{h,cpp}`)
+      listens on a loopback port, publishes `~/.claude/ide/<port>.lock` (pid, workspaceFolders,
+      ideName, transport, 128-bit authToken) and validates the
+      `x-claude-code-ide-authorization` handshake header. Both the MCP shape
+      (`initialize`/`tools/list`/`tools/call`) and a bare JSON-RPC method named after the tool are
+      accepted, since the reverse-engineered references disagree on which the CLI sends. Every
+      frame is logged under `neobeam.claude`.
+    - No process detection: `TerminalConfig::extraEnvironment` injects `CLAUDE_CODE_SSE_PORT` and
+      `ENABLE_IDE_INTEGRATION` into every terminal neobeam spawns, so any alias or wrapper
+      connects by itself, and "a client is connected" is the running signal. `setEnvironment()`
+      replaces the environment wholesale, so the inherited one is passed through explicitly.
+    - Neovim renders the diff, not a Qt widget (`lua/agentdiff.lua`): a tab with the file on disk
+      on the left and an `acwrite` proposal buffer on the right, both `diffthis`. `:w` writes the
+      real file and answers `FILE_SAVED`; wiping the buffer answers `DIFF_REJECTED`. A target with
+      unsaved changes is refused rather than overwritten. Answers travel back through the
+      `neobeam_diff_result` notification, keyed by tab name in `MainWindow::m_pendingDiffs`.
+    - `openDiff` blocks the CLI until `resolveDiff()`, which is what makes accept/reject
+      meaningful; pending requests are dropped when their client disconnects, and the open tabs
+      closed with them.
+    - Side terminal toolbar gains a `±` button, visible only while a diff is pending, plus
+      Ctrl+Shift+D. Opening a diff leaves a maximized terminal first, otherwise it would land in a
+      hidden grid. New `[claude]` section: `enabled`, `ide_name`. Optional at build time
+      (`NEOBEAM_CLAUDE_IDE`/`NEOBEAM_HAS_CLAUDE_IDE`, Qt6 WebSockets), like the terminal panel.
 
 ### Codex (ChatGPT)
-- Same for Codex CLI if possible.
+- [ ] Same for Codex CLI if possible. **Parked, not feasible as stated.** Since the app-server
+  split the interactive `codex` TUI is itself a client of a separate agent process and exposes
+  nothing to a third party watching the terminal; file changes stream as `item/fileChange/*` only
+  to whoever started the session. Getting them into neobeam means launching `codex app-server` and
+  owning the whole conversation UI, a different and much larger feature sharing no code with the
+  Claude bridge. Revisit if OpenAI ships an editor-side integration contract.
 
 
 ## Project rename

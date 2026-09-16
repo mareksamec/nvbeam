@@ -12,6 +12,7 @@ url="https://github.com/mareksamec/neobeam"
 license=('MIT')
 depends=(
     'qt6-base'
+    'qt6-websockets'
     'qtermwidget'
     'neovim>=0.10'
     'hicolor-icon-theme'

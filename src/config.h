@@ -63,6 +63,13 @@ struct Config {
     QString sideTerminalFont;             // empty = use terminal font
     int sideTerminalFontSize = 0;         // 0 = use terminal font size
 
+    // Claude Code IDE bridge (see src/claudeide.h): a loopback WebSocket
+    // server plus ~/.claude/ide lock file, which is how a `claude` started in
+    // any neobeam terminal finds the editor and opens its proposed edits as a
+    // diff. Off means no port, no lock file and no injected environment.
+    bool claudeIdeEnabled = true;
+    QString claudeIdeName = "neobeam";    // name shown in the CLI's /ide list
+
     // UI extensions (native chrome)
     bool extPopupmenu = true;
     bool extTabline = true;

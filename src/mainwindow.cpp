@@ -7,6 +7,9 @@
 #include "minimap.h"
 #include "imagerenderer.h"
 #include "gitstatus.h"
+#ifdef NEOBEAM_HAS_CLAUDE_IDE
+#include "claudeide.h"
+#endif
 #include "config.h"
 #include "session.h"
 #include "logging.h"
@@ -181,6 +184,19 @@ MainWindow::MainWindow(const Config &cfg, const QStringList &nvimArgs, QWidget *
         m_nvim->request("nvim_command", {cmd});
     });
 
+#ifdef NEOBEAM_HAS_CLAUDE_IDE
+    // Claude Code IDE bridge. Started before any terminal exists: the
+    // handshake variables have to be in the environment of the very first
+    // shell, which a session restore may start inside this constructor.
+    if (cfg.claudeIdeEnabled) {
+        m_claudeIde = new ClaudeIdeServer(cfg.claudeIdeName, this);
+        if (!m_claudeIde->start(openFolder.isEmpty() ? QDir::currentPath() : openFolder)) {
+            delete m_claudeIde;   // port or lock file unavailable; run without the bridge
+            m_claudeIde = nullptr;
+        }
+    }
+#endif
+
     // Embedded terminal panel (VSCode-like, below statusline)
     TerminalConfig termCfg;
     termCfg.fontFamily = cfg.terminalFont.isEmpty() ? cfg.fontFamily : cfg.terminalFont;
@@ -201,6 +217,12 @@ MainWindow::MainWindow(const Config &cfg, const QStringList &nvimArgs, QWidget *
     termCfg.scrollback = cfg.terminalScrollback;
     termCfg.refreshPromptOnGitChange = cfg.terminalRefreshPromptOnGitChange;
     termCfg.focusBorderColor = QColor(cfg.focusBorderColor);
+#ifdef NEOBEAM_HAS_CLAUDE_IDE
+    // Both panels, not just the side one: the bottom terminal is a perfectly
+    // reasonable place to run claude, and the lock file is per application.
+    if (m_claudeIde)
+        termCfg.extraEnvironment = m_claudeIde->terminalEnvironment();
+#endif
     m_terminal = new TerminalPanel(termCfg, m_vsplitter);
 
     // Side terminal: docked to the right of the editor area (next to the
@@ -580,6 +602,15 @@ MainWindow::MainWindow(const Config &cfg, const QStringList &nvimArgs, QWidget *
                     if (!lua.isEmpty())
                         m_nvim->request("nvim_exec_lua", {lua, QVariantList{chan}});
                 }
+#ifdef NEOBEAM_HAS_CLAUDE_IDE
+                // Diff view for changes proposed by Claude (lua/agentdiff.lua):
+                // only registered when the bridge that feeds it is running.
+                if (m_claudeIde) {
+                    const QString diff = loadLua("agentdiff.lua");
+                    if (!diff.isEmpty())
+                        m_nvim->request("nvim_exec_lua", {diff, QVariantList{chan}});
+                }
+#endif
                 // Cwd/current-file push (lua/events.lua): replaces the old
                 // 500ms cwd poll and 2s MRU poll.
                 const QString events = loadLua("events.lua");
@@ -854,6 +885,37 @@ MainWindow::MainWindow(const Config &cfg, const QStringList &nvimArgs, QWidget *
         });
     }
 
+#ifdef NEOBEAM_HAS_CLAUDE_IDE
+    // Claude's editor-side tools. openDiff blocks the CLI until the user
+    // answers, which is what makes accept/reject meaningful.
+    if (m_claudeIde) {
+        connect(m_claudeIde, &ClaudeIdeServer::openDiffRequested,
+                this, &MainWindow::openAgentDiff);
+        connect(m_claudeIde, &ClaudeIdeServer::closeTabRequested, this,
+                [this](const QString &tabName) {
+            m_pendingDiffs.remove(tabName);
+            m_nvim->request("nvim_exec_lua",
+                            {QStringLiteral("return neobeam.agent_diff_close(...)"),
+                             QVariantList{tabName}});
+            if (m_sideTerminal)
+                m_sideTerminal->setDiffPending(!m_pendingDiffs.isEmpty());
+        });
+        connect(m_claudeIde, &ClaudeIdeServer::closeAllDiffTabsRequested,
+                this, &MainWindow::discardAgentDiffs);
+        // The client that asked for these diffs is gone, so nothing can answer
+        // them any more.
+        connect(m_claudeIde, &ClaudeIdeServer::connectedChanged, this, [this](bool connected) {
+            if (!connected)
+                discardAgentDiffs();
+        });
+        if (m_sideTerminal)
+            connect(m_sideTerminal, &TerminalPanel::diffJumpRequested,
+                    this, &MainWindow::focusAgentDiff);
+        auto *diffShortcut = new QShortcut(QKeySequence(Qt::CTRL | Qt::SHIFT | Qt::Key_D), this);
+        connect(diffShortcut, &QShortcut::activated, this, &MainWindow::focusAgentDiff);
+    }
+#endif
+
     // Cwd and current-file tracking is push-based: lua/events.lua (registered
     // in the ready handler) notifies on DirChanged/BufEnter plus once at
     // registration, so nothing polls while nvim is idle. Feeds terminal
@@ -872,6 +934,18 @@ MainWindow::MainWindow(const Config &cfg, const QStringList &nvimArgs, QWidget *
                 m_lastMruCwd = cwd;
                 m_session->addRecentFolder(cwd, m_cfg.switcherMaxRecent);
             }
+#ifdef NEOBEAM_HAS_CLAUDE_IDE
+        } else if (method == QLatin1String("neobeam_diff_result")) {
+            // The user wrote the proposal buffer (accepted) or closed the tab
+            // (rejected); unblock the CLI call that has been waiting on it.
+            const QString tab = args.value(0).toString();
+            const QString requestId = m_pendingDiffs.take(tab);
+            if (m_claudeIde && !requestId.isEmpty())
+                m_claudeIde->resolveDiff(requestId,
+                                         args.value(1).toString() == QLatin1String("saved"));
+            if (m_sideTerminal)
+                m_sideTerminal->setDiffPending(!m_pendingDiffs.isEmpty());
+#endif
         } else if (method == QLatin1String("neobeam_file")) {
             const QString file = args.value(0).toString();
             // %f/%F in [ui] window_title: unnamed and non-file buffers
@@ -1162,6 +1236,61 @@ static QString tildify(const QString &path)
     return path;
 }
 
+#ifdef NEOBEAM_HAS_CLAUDE_IDE
+void MainWindow::openAgentDiff(const QString &requestId, const QString &oldPath,
+                               const QString &newPath, const QString &newContents,
+                               const QString &tabName)
+{
+    if (!m_nvim || !m_claudeIde)
+        return;
+    // A diff the user cannot see cannot be answered: leave a maximized
+    // terminal first, since that is the one state where the grid is hidden.
+    if (m_maximized == MaximizedPane::Terminal || m_maximized == MaximizedPane::SideTerminal)
+        leaveMaximized();
+
+    // The tab name is the protocol's handle for this diff and nvim echoes it
+    // back in neobeam_diff_result, which is how the answer finds its request.
+    // Resolved here rather than in Lua so both sides key on the same string.
+    QString tab = tabName;
+    if (tab.isEmpty()) {
+        const QString path = oldPath.isEmpty() ? newPath : oldPath;
+        tab = QStringLiteral("Proposed changes: %1").arg(QFileInfo(path).fileName());
+    }
+    m_pendingDiffs.insert(tab, requestId);
+
+    m_nvim->request("nvim_exec_lua",
+                    {QStringLiteral("local old, new, contents, tab = ...\n"
+                                    "return neobeam.agent_diff_open(old, new, contents, tab)"),
+                     QVariantList{oldPath, newPath, newContents, tab}});
+    m_grid->setFocus();
+    if (m_sideTerminal)
+        m_sideTerminal->setDiffPending(true);
+}
+
+void MainWindow::focusAgentDiff()
+{
+    if (!m_nvim || m_pendingDiffs.isEmpty())
+        return;
+    if (m_maximized == MaximizedPane::Terminal || m_maximized == MaximizedPane::SideTerminal)
+        leaveMaximized();
+    m_nvim->request("nvim_exec_lua",
+                    {QStringLiteral("return neobeam.agent_diff_focus()"), QVariantList{}});
+    m_grid->setFocus();
+}
+
+void MainWindow::discardAgentDiffs()
+{
+    if (m_pendingDiffs.isEmpty())
+        return;
+    m_pendingDiffs.clear();
+    if (m_nvim)
+        m_nvim->request("nvim_exec_lua",
+                        {QStringLiteral("return neobeam.agent_diff_close_all()"), QVariantList{}});
+    if (m_sideTerminal)
+        m_sideTerminal->setDiffPending(false);
+}
+#endif
+
 void MainWindow::updateTitleCwd(const QString &cwd)
 {
     // Leaving the project directory ends the project context; re-selecting it
@@ -1175,6 +1304,12 @@ void MainWindow::updateTitleCwd(const QString &cwd)
         // The git segment follows the same cwd-change choke point as the title.
         if (m_gitStatus)
             m_gitStatus->setWorkingDirectory(cwd);
+#ifdef NEOBEAM_HAS_CLAUDE_IDE
+        // So does the lock file's workspace, which is what a later /ide match
+        // is made against.
+        if (m_claudeIde)
+            m_claudeIde->setWorkspaceDir(cwd);
+#endif
     }
     applyWindowTitle();
 }

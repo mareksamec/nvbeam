@@ -2,6 +2,7 @@
 
 #include <QMainWindow>
 #include <QByteArray>
+#include <QHash>
 #include "config.h"
 #include "switcher.h"
 
@@ -17,6 +18,7 @@ class TerminalPanel;
 class MinimapWidget;
 class ImageRenderer;
 class GitStatus;
+class ClaudeIdeServer;
 class Session;
 class QSplitter;
 class QFrame;
@@ -89,6 +91,19 @@ private:
     /// is a no-op.
     void resizeNvimGrid(int cols, int rows);
 
+#ifdef NEOBEAM_HAS_CLAUDE_IDE
+    /// Turn a file change proposed by Claude into a Neovim diff tab
+    /// (lua/agentdiff.lua) and remember which bridge request the answer
+    /// belongs to. The CLI stays blocked until that answer arrives.
+    void openAgentDiff(const QString &requestId, const QString &oldPath,
+                       const QString &newPath, const QString &newContents,
+                       const QString &tabName);
+    /// Jump to an open diff tab (side terminal button and Ctrl+Shift+D).
+    void focusAgentDiff();
+    /// Drop every pending diff, e.g. when the client that asked for them left.
+    void discardAgentDiffs();
+#endif
+
     /// Which pane Ctrl+Shift+X is currently giving the whole window to.
     enum class MaximizedPane { None, Editor, Terminal, SideTerminal };
 
@@ -114,6 +129,10 @@ private:
     QPushButton *m_sideTermBtn = nullptr; // bottom-right toggle, kept in sync with m_sideTerminal
     MinimapWidget *m_minimap = nullptr;
     GitStatus *m_gitStatus = nullptr; // push-model git provider for the statusline
+#ifdef NEOBEAM_HAS_CLAUDE_IDE
+    ClaudeIdeServer *m_claudeIde = nullptr; // Claude Code IDE bridge (WebSocket + lock file)
+    QHash<QString, QString> m_pendingDiffs; // nvim diff tab name -> bridge request id
+#endif
     QFrame *m_editorArea = nullptr; // border-highlighted when the grid has focus
     ImageRenderer *m_imageRenderer = nullptr;
     QSplitter *m_vsplitter = nullptr; // vertical splitter: editor row vs bottom terminal

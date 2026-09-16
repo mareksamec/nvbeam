@@ -11,6 +11,7 @@
 #include <QFile>
 #include <QMenu>
 #include <QPointer>
+#include <QProcessEnvironment>
 #include <QRegularExpression>
 #include <QSettings>
 #include <QStandardPaths>
@@ -231,6 +232,15 @@ TerminalPanel::TerminalPanel(const TerminalConfig &cfg, QWidget *parent)
     auto *closeAct = m_toolbar->addAction("✕", this, &TerminalPanel::removeCurrentTerminal);
     closeAct->setToolTip("Close terminal");
 
+    // Side panel only: the CLI tools that propose diffs run here, so the
+    // button belongs next to them rather than on the bottom terminal.
+    if (m_cfg.sidePanel) {
+        m_diffAct = m_toolbar->addAction("±");
+        m_diffAct->setToolTip("Jump to the proposed diff (Ctrl+Shift+D)");
+        m_diffAct->setVisible(false);
+        connect(m_diffAct, &QAction::triggered, this, &TerminalPanel::diffJumpRequested);
+    }
+
     layout->addWidget(m_toolbar);
 
     // Splitter holds terminal instances side by side (bottom panel) or
@@ -375,6 +385,17 @@ bool TerminalPanel::eventFilter(QObject *watched, QEvent *event)
     }
 #endif
     return QWidget::eventFilter(watched, event);
+}
+
+void TerminalPanel::setDiffPending(bool pending)
+{
+    if (m_diffAct)
+        m_diffAct->setVisible(pending);
+}
+
+void TerminalPanel::setExtraEnvironment(const QStringList &entries)
+{
+    m_cfg.extraEnvironment = entries;
 }
 
 void TerminalPanel::setWorkingDirectory(const QString &dir)
@@ -675,6 +696,12 @@ QTermWidget *TerminalPanel::createTermWidget()
     term->setScrollBarPosition(QTermWidgetInterface::ScrollBarRight);
     term->setHistorySize(m_cfg.scrollback); // scrollback lines (in-memory buffer)
     term->setWorkingDirectory(m_cwd);
+
+    // setEnvironment() replaces the environment wholesale rather than adding
+    // to it, so the inherited one has to be passed through explicitly.
+    if (!m_cfg.extraEnvironment.isEmpty())
+        term->setEnvironment(QProcessEnvironment::systemEnvironment().toStringList()
+                             + m_cfg.extraEnvironment);
     term->setTerminalOpacity(1.0);
 
     // NOTE: Sixel image protocol is not supported by upstream QTermWidget.

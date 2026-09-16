@@ -33,8 +33,11 @@ BUILD_DEPENDS =	x11/gnome/librsvg
 RUN_DEPENDS =	editors/neovim \
 		devel/desktop-file-utils
 
-# qtermwidget in ports is Qt5-based; the embedded terminal needs qtermwidget6
+# qtermwidget in ports is Qt5-based; the embedded terminal needs qtermwidget6.
+# The Claude Code bridge is off for the same reason the terminal is: without an
+# embedded terminal there is nowhere in the app to run the CLI.
 CONFIGURE_ARGS =	-DNEOBEAM_TERMINAL=OFF \
+		-DNEOBEAM_CLAUDE_IDE=OFF \
 		-DFETCHCONTENT_FULLY_DISCONNECTED=ON \
 		-DFETCHCONTENT_SOURCE_DIR_TOML11=${WRKDIR}/toml11-${TOML11_V}
 

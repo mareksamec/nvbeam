@@ -47,6 +47,10 @@ struct TerminalConfig {
     // Side-panel mode (terminal docked next to the minimap): splits stack
     // vertically and the panel enforces a minimum width instead of height.
     bool sidePanel = false;
+    // Extra "NAME=value" entries merged into the shell environment of every
+    // split. Used for the Claude Code IDE handshake variables, which is how a
+    // CLI started here discovers neobeam without any process detection.
+    QStringList extraEnvironment;
 };
 
 /// VSCode-like embedded terminal panel with split support
@@ -75,6 +79,16 @@ public:
     /// Recreate {count} terminal splits (in addition to the initial one already
     /// present), then optionally reapply saved split proportions.
     void restoreSplits(int count, const QByteArray &splitterState);
+
+    /// Show or hide the "jump to the proposed diff" button (side panel only).
+    /// Visible exactly while Claude is waiting on a diff, so it doubles as the
+    /// indicator that the CLI is connected and wants attention.
+    void setDiffPending(bool pending);
+
+    /// Extra "NAME=value" environment entries for splits created from now on.
+    /// Shells already running keep the environment they started with, so this
+    /// must be set before the first split appears.
+    void setExtraEnvironment(const QStringList &entries);
 
     /// Paste system clipboard into the active terminal widget
     void pasteClipboard();
@@ -120,6 +134,8 @@ signals:
     /// Emitted when the user clicks the "send cwd" toolbar button; MainWindow
     /// resolves the current nvim cwd and calls broadcastCwd() with it.
     void cwdBroadcastRequested();
+    /// Emitted when the user clicks the diff button (see setDiffPending()).
+    void diffJumpRequested();
 
 protected:
     void showEvent(QShowEvent *event) override;
@@ -186,6 +202,7 @@ private:
 
     QSplitter *m_splitter = nullptr;
     QToolBar *m_toolbar = nullptr;
+    QAction *m_diffAct = nullptr;  // side panel only, hidden until a diff is pending
     TerminalConfig m_cfg;
     QString m_cwd;
     QString m_runningCommand; // exec command the currently running shells were started with

@@ -9,6 +9,7 @@ set(CMAKE_AUTORCC ON)  # compile .qrc resources (generated app icons)
 list(APPEND CMAKE_MODULE_PATH "${CMAKE_SOURCE_DIR}/cmake")
 
 option(NEOBEAM_TERMINAL "Build with embedded terminal (requires qtermwidget6)" ON)
+option(NEOBEAM_CLAUDE_IDE "Build the Claude Code IDE bridge (requires Qt6 WebSockets)" ON)
 
 include(FetchContent)
 FetchContent_Declare(
@@ -29,6 +30,16 @@ if(NEOBEAM_TERMINAL)
     endif()
 endif()
 
+# Claude Code IDE bridge: a localhost WebSocket server the Claude CLI connects
+# back to. Optional so a machine without qt6-websockets still builds.
+if(NEOBEAM_CLAUDE_IDE)
+    find_package(Qt6 QUIET COMPONENTS WebSockets)
+    if(NOT Qt6WebSockets_FOUND)
+        message(STATUS "Qt6 WebSockets not found — Claude IDE bridge disabled")
+        set(NEOBEAM_CLAUDE_IDE OFF)
+    endif()
+endif()
+
 add_executable(neobeam
     src/main.cpp
     src/mainwindow.cpp
@@ -46,6 +57,10 @@ add_executable(neobeam
     src/logging.cpp
 )
 
+if(NEOBEAM_CLAUDE_IDE)
+    target_sources(neobeam PRIVATE src/claudeide.cpp)
+endif()
+
 target_include_directories(neobeam PRIVATE
     src
 )
@@ -60,6 +75,11 @@ target_link_libraries(neobeam PRIVATE
 if(NEOBEAM_TERMINAL)
     target_compile_definitions(neobeam PRIVATE NEOBEAM_HAS_TERMINAL)
     target_link_libraries(neobeam PRIVATE qtermwidget6)
+endif()
+
+if(NEOBEAM_CLAUDE_IDE)
+    target_compile_definitions(neobeam PRIVATE NEOBEAM_HAS_CLAUDE_IDE)
+    target_link_libraries(neobeam PRIVATE Qt6::WebSockets)
 endif()
 
 # --- Application icon ---

@@ -9,6 +9,7 @@ pkgbase = neobeam-git
 	makedepends = cmake
 	makedepends = gcc
 	depends = qt6-base
+	depends = qt6-websockets
 	depends = qtermwidget
 	depends = neovim>=0.10
 	depends = hicolor-icon-theme

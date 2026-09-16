@@ -10,6 +10,7 @@ Neobeam connects to an embedded Neovim instance via msgpack-RPC and renders the 
 - **Native statusline** — mode indicator, file, git branch, diagnostics, position
 - **Git branch switcher** – VSCode-style branch picker under the statusline: click the git segment (or Ctrl+Shift+B) to switch branches or create a new one
 - **Embedded terminal** — QTermWidget-based, with splits and nvim cwd following (Ctrl+\` to toggle), resizable via a draggable divider
+- **Claude Code diff view** — a `claude` running in any neobeam terminal connects back to the editor and its proposed edits open as a real Neovim diff; `:w` accepts, closing the tab rejects
 - **Minimap** — zoomed-out buffer view with syntax highlighting, viewport indicator, click-to-scroll
 - **Configurable fonts** — family, size, hinting, antialiasing
 - **Drag & drop** — drop files onto the buffer area to open them in the window under the cursor; modifier keys choose split/tab placement. Dropping onto the terminal pastes the path
@@ -25,6 +26,7 @@ Neobeam connects to an embedded Neovim instance via msgpack-RPC and renders the 
 - CMake 3.20+
 - C++20 compiler
 - qtermwidget6 (optional, for embedded terminal)
+- Qt 6 WebSockets (optional, for the Claude Code diff view)
 
 ## Build
 
@@ -48,6 +50,8 @@ cmake --build build -j$(nproc)
 sudo apt install cmake g++ qt6-base-dev libgl1-mesa-dev
 # Optional: for embedded terminal
 sudo apt install qtermwidget6-dev
+# Optional: for the Claude Code diff view
+sudo apt install qt6-websockets-dev
 ```
 
 ### Dependencies (Fedora)
@@ -56,6 +60,8 @@ sudo apt install qtermwidget6-dev
 sudo dnf install cmake gcc-c++ qt6-qtbase-devel mesa-libGL-devel
 # Optional: for embedded terminal
 sudo dnf install qtermwidget-qt6-devel
+# Optional: for the Claude Code diff view
+sudo dnf install qt6-qtwebsockets-devel
 ```
 
 ### Dependencies (Arch)
@@ -64,6 +70,8 @@ sudo dnf install qtermwidget-qt6-devel
 sudo pacman -S cmake qt6-base
 # Optional: for embedded terminal
 sudo pacman -S qtermwidget
+# Optional: for the Claude Code diff view
+sudo pacman -S qt6-websockets
 ```
 
 ## Usage
@@ -101,12 +109,23 @@ Any unrecognized arguments are passed directly to the embedded Neovim process.
 | Ctrl+Shift+P | Toggle the project switcher (Ctrl+D inside it switches between project search and path mode) |
 | Ctrl+Shift+B | Toggle the git branch switcher, from anywhere in the window including inside a terminal (also opens by clicking the statusline's git segment) |
 | Ctrl+Shift+L | Open the link in the focused terminal's selection |
+| Ctrl+Shift+D | Jump to the diff Claude is waiting on (no-op when there is none) |
 
 ### Project switcher
 
 Starting neobeam without arguments opens a KRunner-style switcher: type to fuzzy-search pinned projects (`[[projects]]` in the config) and recently opened folders and files. Selecting an entry points nvim's cwd and every terminal (side terminal included) at the project directory, and opens the file or folder in nvim. When nvim exits (`:q`), neobeam stays running and shows the switcher again instead of closing (disable with `[switcher] keep_running = false`). Esc or clicking elsewhere dismisses it.
 
 Ctrl+D switches the same input line to path mode, for opening anything that is neither pinned nor recent. It starts at nvim's cwd and completes what you type against the real directory tree: type `~/Proj`, press Tab and the input becomes `~/Projects/`; each further Tab cycles to the next matching entry. Enter confirms the completion (a folder's contents are then listed, so Tab/Enter walks down the tree) and the next Enter opens what the path names. Right completes and confirms in one keystroke, at the end of the line only. Relative paths resolve against nvim's cwd, and dotfiles appear once the typed name starts with `.`. Ctrl+D returns to project mode.
+
+### Claude Code diff view
+
+A `claude` started in any of neobeam's terminals talks to the editor the way it talks to VSCode or JetBrains. Neobeam runs a loopback WebSocket server and publishes `~/.claude/ide/<port>.lock`, and every terminal it spawns gets `CLAUDE_CODE_SSE_PORT` and `ENABLE_IDE_INTEGRATION` in its environment, so the CLI connects on its own. No process detection is involved: any alias or wrapper (`claude`, `claude-personal`, an `npx` invocation) works, because the environment does the introducing.
+
+When Claude proposes a file change it opens as a real diff tab in the editor area, next to the side terminal: the file on disk on the left, the proposal on the right, with Neovim's own diff highlighting, `]c`/`[c` and `do`/`dp`. Writing the proposal buffer (`:w`) accepts the change, which writes the file and tells the CLI the edit landed. Closing the tab without writing rejects it. A file with unsaved changes is never overwritten: the diff is refused with a message and reported back as rejected.
+
+While Claude is waiting on a diff, a **±** button appears in the side terminal's toolbar; it and **Ctrl+Shift+D** jump to the diff tab from wherever focus is.
+
+Turn the whole thing off with `[claude] enabled = false`, which removes the lock file, the listening port and the injected environment variables.
 
 ### Git branch switcher
 
@@ -190,6 +209,12 @@ Neobeam reads its config from `~/.config/neobeam/neobeam.toml`, or from the path
 # font = ""  # side terminal font (empty = use terminal font)
 # font_size = 0  # side terminal font size (0 = use terminal font size)
 
+# [claude]
+# enabled = true  # let a `claude` running in any neobeam terminal connect back to
+#                 # the editor (loopback WebSocket + ~/.claude/ide lock file), so its
+#                 # proposed edits open as a diff instead of being applied blind
+# ide_name = "neobeam"  # name the CLI shows for this editor in /ide
+
 # [ui]
 # ext_popupmenu = true
 # ext_tabline = true
@@ -269,6 +294,10 @@ Run `neobeam -k` (optionally with `-c <path>`) to validate the config without st
 - `width` — Side terminal startup width in pixels (default: `400`)
 - `font` — Side terminal font family; empty uses the `[terminal]` font (default: `""`)
 - `font_size` — Side terminal font size in points; `0` uses the `[terminal]` font size (default: `0`)
+
+**`[claude]`**
+- `enabled` — Let a `claude` running in any neobeam terminal connect back to the editor, so its proposed edits open as a diff (default: `true`)
+- `ide_name` — Name the CLI shows for this editor in its `/ide` list (default: `"neobeam"`)
 
 **`[ui]`**
 - `ext_popupmenu` — Native completion popup (default: `true`)
