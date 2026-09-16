@@ -911,8 +911,8 @@ MainWindow::MainWindow(const Config &cfg, const QStringList &nvimArgs, QWidget *
         if (m_sideTerminal)
             connect(m_sideTerminal, &TerminalPanel::diffJumpRequested,
                     this, &MainWindow::focusAgentDiff);
-        auto *diffShortcut = new QShortcut(QKeySequence(Qt::CTRL | Qt::SHIFT | Qt::Key_D), this);
-        connect(diffShortcut, &QShortcut::activated, this, &MainWindow::focusAgentDiff);
+        // The keyboard route is Ctrl+Shift+, handled in eventFilter(); see the
+        // comment there for why it is not a QShortcut and not Ctrl+Shift+D.
     }
 #endif
 
@@ -1075,6 +1075,19 @@ bool MainWindow::eventFilter(QObject *watched, QEvent *event)
             toggleBranchSwitcher();
             return true;
         }
+#ifdef NEOBEAM_HAS_CLAUDE_IDE
+        // Ctrl+Shift+, jumps to the diff Claude is waiting on, from anywhere
+        // in the window. Same reason as Ctrl+Shift+B for being handled here
+        // rather than as a QShortcut: QTermWidget takes Ctrl+key presses
+        // first. Not Ctrl+Shift+D, which a terminal reads as Ctrl+D and sends
+        // as EOF to whatever is running in it; a punctuation key has no
+        // control-code meaning to lose.
+        if (m_claudeIde && ke->key() == Qt::Key_Comma
+            && ke->modifiers() == (Qt::ControlModifier | Qt::ShiftModifier)) {
+            focusAgentDiff();
+            return true;
+        }
+#endif
         // Ctrl+- / Ctrl+= change the font size of the focused terminal panel.
         // Handled here rather than via QShortcut because QTermWidget consumes
         // plain Ctrl+key presses before shortcuts fire.

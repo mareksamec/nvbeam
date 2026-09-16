@@ -109,7 +109,7 @@ Any unrecognized arguments are passed directly to the embedded Neovim process.
 | Ctrl+Shift+P | Toggle the project switcher (Ctrl+D inside it switches between project search and path mode) |
 | Ctrl+Shift+B | Toggle the git branch switcher, from anywhere in the window including inside a terminal (also opens by clicking the statusline's git segment) |
 | Ctrl+Shift+L | Open the link in the focused terminal's selection |
-| Ctrl+Shift+D | Jump to the diff Claude is waiting on (no-op when there is none) |
+| Ctrl+Shift+, | Jump to the diff Claude is waiting on (no-op when there is none) |
 
 ### Project switcher
 
@@ -123,7 +123,7 @@ A `claude` started in any of neobeam's terminals talks to the editor the way it 
 
 When Claude proposes a file change it opens as a real diff tab in the editor area, next to the side terminal: the file on disk on the left, the proposal on the right, with Neovim's own diff highlighting, `]c`/`[c` and `do`/`dp`. Writing the proposal buffer (`:w`) accepts the change, which writes the file and tells the CLI the edit landed. Closing the tab without writing rejects it. A file with unsaved changes is never overwritten: the diff is refused with a message and reported back as rejected.
 
-While Claude is waiting on a diff, a **±** button appears in the side terminal's toolbar; it and **Ctrl+Shift+D** jump to the diff tab from wherever focus is.
+The side terminal's toolbar carries a **±** button that lights up while Claude is waiting on a diff; it and **Ctrl+Shift+,** jump to the diff tab from wherever focus is, the terminals included. The comma rather than a letter: a terminal reads Ctrl+Shift+D as Ctrl+D and sends EOF to whatever is running in it.
 
 Turn the whole thing off with `[claude] enabled = false`, which removes the lock file, the listening port and the injected environment variables.
 

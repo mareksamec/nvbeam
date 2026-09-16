@@ -222,7 +222,8 @@ TerminalPanel::TerminalPanel(const TerminalConfig &cfg, QWidget *parent)
     m_toolbar->setStyleSheet(QStringLiteral(
         "QToolBar { background: %1; border: none; spacing: 4px; }"
         "QToolButton { color: #aaa; background: transparent; border: none; padding: 2px 6px; }"
-        "QToolButton:hover { background: #333; border-radius: 3px; }").arg(bg));
+        "QToolButton:hover { background: #333; border-radius: 3px; }"
+        "QToolButton:disabled { color: #555; }").arg(bg));
 
     auto *addAct = m_toolbar->addAction("+", this, &TerminalPanel::addTerminal);
     addAct->setToolTip("New terminal");
@@ -236,8 +237,8 @@ TerminalPanel::TerminalPanel(const TerminalConfig &cfg, QWidget *parent)
     // button belongs next to them rather than on the bottom terminal.
     if (m_cfg.sidePanel) {
         m_diffAct = m_toolbar->addAction("±");
-        m_diffAct->setToolTip("Jump to the proposed diff (Ctrl+Shift+D)");
-        m_diffAct->setVisible(false);
+        m_diffAct->setToolTip("Jump to the proposed diff (Ctrl+Shift+,)");
+        m_diffAct->setEnabled(false);
         connect(m_diffAct, &QAction::triggered, this, &TerminalPanel::diffJumpRequested);
     }
 
@@ -390,7 +391,7 @@ bool TerminalPanel::eventFilter(QObject *watched, QEvent *event)
 void TerminalPanel::setDiffPending(bool pending)
 {
     if (m_diffAct)
-        m_diffAct->setVisible(pending);
+        m_diffAct->setEnabled(pending);
 }
 
 void TerminalPanel::setExtraEnvironment(const QStringList &entries)

@@ -98,7 +98,7 @@ private:
     void openAgentDiff(const QString &requestId, const QString &oldPath,
                        const QString &newPath, const QString &newContents,
                        const QString &tabName);
-    /// Jump to an open diff tab (side terminal button and Ctrl+Shift+D).
+    /// Jump to an open diff tab (side terminal button and Ctrl+Shift+,).
     void focusAgentDiff();
     /// Drop every pending diff, e.g. when the client that asked for them left.
     void discardAgentDiffs();

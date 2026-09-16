@@ -69,7 +69,7 @@ function neobeam.agent_diff_close_all()
   return #names
 end
 
---- Jump to an open diff tab (the toolbar button and Ctrl+Shift+D land here).
+--- Jump to an open diff tab (the toolbar button and Ctrl+Shift+, land here).
 function neobeam.agent_diff_focus()
   for _, entry in pairs(diffs) do
     if vim.api.nvim_tabpage_is_valid(entry.tab) then

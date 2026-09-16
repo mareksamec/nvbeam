@@ -103,9 +103,10 @@ lines of signal wiring plus one hash, and it matches how `GitStatus` and
   action, shown only when the panel is in side mode, that jumps to the pending
   diff tab. Disabled while no diff is open, so it doubles as the "Claude is
   connected and waiting on you" indicator the brief asks for.
-- `Ctrl+Shift+D` for the same thing, registered next to the other shortcuts in
-  the `MainWindow` constructor. Verified free: the existing set is
-  ``Ctrl+` ``, `Ctrl+Shift+` `Down/E/L/M/P/Period/V/W/X` and `Shift+Insert`.
+- `Ctrl+Shift+,` for the same thing, handled in `MainWindow::eventFilter`
+  alongside Ctrl+Shift+B rather than as a `QShortcut`, since QTermWidget takes
+  Ctrl+key presses before shortcuts fire. Not a letter: a terminal reads
+  Ctrl+Shift+D as Ctrl+D and sends EOF to whatever runs in it.
 - With no diff open, both are no-ops rather than errors.
 
 ### README
@@ -113,7 +114,7 @@ lines of signal wiring plus one hash, and it matches how `GitStatus` and
 Document the feature in the keybinding table and in prose next to the side
 terminal section: what `[claude] enabled` does, that `claude` auto-connects
 from any neobeam terminal regardless of alias, that `:w` accepts and closing
-the tab rejects, and that `Ctrl+Shift+D` jumps to the pending diff.
+the tab rejects, and that `Ctrl+Shift+,` jumps to the pending diff.
 
 ### PROJECT.md
 
@@ -133,7 +134,7 @@ as the neighbouring entries.
 5. Killing `claude` while a diff is open closes the tab and leaves no stale
    entry in the pending map (open another diff afterwards and confirm it still
    works).
-6. `Ctrl+Shift+D` and the toolbar button jump to the open diff, and do nothing
+6. `Ctrl+Shift+,` and the toolbar button jump to the open diff, and do nothing
    when there is none.
 7. The whole feature is absent, with no build errors and no behaviour change,
    when built with `-DNEOBEAM_CLAUDE_IDE=OFF`.

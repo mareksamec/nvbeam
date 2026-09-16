@@ -394,8 +394,9 @@
     - `openDiff` blocks the CLI until `resolveDiff()`, which is what makes accept/reject
       meaningful; pending requests are dropped when their client disconnects, and the open tabs
       closed with them.
-    - Side terminal toolbar gains a `±` button, visible only while a diff is pending, plus
-      Ctrl+Shift+D. Opening a diff leaves a maximized terminal first, otherwise it would land in a
+    - Side terminal toolbar gains a `±` button, greyed out until a diff is pending, plus
+      Ctrl+Shift+, (handled in `MainWindow::eventFilter` like Ctrl+Shift+B, since QTermWidget eats
+      Ctrl+key before shortcuts fire; not Ctrl+Shift+D, which a terminal turns into EOF). Opening a diff leaves a maximized terminal first, otherwise it would land in a
       hidden grid. New `[claude]` section: `enabled`, `ide_name`. Optional at build time
       (`NEOBEAM_CLAUDE_IDE`/`NEOBEAM_HAS_CLAUDE_IDE`, Qt6 WebSockets), like the terminal panel.
 

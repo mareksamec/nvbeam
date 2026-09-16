@@ -80,9 +80,10 @@ public:
     /// present), then optionally reapply saved split proportions.
     void restoreSplits(int count, const QByteArray &splitterState);
 
-    /// Show or hide the "jump to the proposed diff" button (side panel only).
-    /// Visible exactly while Claude is waiting on a diff, so it doubles as the
-    /// indicator that the CLI is connected and wants attention.
+    /// Enable or disable the "jump to the proposed diff" button (side panel
+    /// only). The button is always on the toolbar so its place is learnable;
+    /// it only lights up while Claude is waiting on a diff, which is what
+    /// makes it double as the "a diff needs you" indicator.
     void setDiffPending(bool pending);
 
     /// Extra "NAME=value" environment entries for splits created from now on.
@@ -202,7 +203,7 @@ private:
 
     QSplitter *m_splitter = nullptr;
     QToolBar *m_toolbar = nullptr;
-    QAction *m_diffAct = nullptr;  // side panel only, hidden until a diff is pending
+    QAction *m_diffAct = nullptr;  // side panel only, greyed out until a diff is pending
     TerminalConfig m_cfg;
     QString m_cwd;
     QString m_runningCommand; // exec command the currently running shells were started with
