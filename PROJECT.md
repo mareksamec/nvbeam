@@ -99,9 +99,6 @@
 - [x] Ctrl+Shift+X also maximizes the bottom or side terminal
 - [x] Project switcher path mode (Ctrl+D) with Tab completion against the directory tree
 - [x] Create a new folder from the project switcher (Ctrl+N or the folder button)
-- [x] Terminal ↑ button (Ctrl+Shift+Up) opens the bottom terminal's cwd in the switcher's path mode
-- [x] Project switcher stays open, with its text, when the window loses focus
-- [x] Project switcher browse button (Ctrl+O file, Ctrl+Shift+O folder) opens the system file dialog with Dolphin's Places on KDE
 
 ## Side TERM - AI agent features
 
@@ -135,6 +132,18 @@
 [x] **Light theme**
 - [x] Create a light themes: Catpuccin Late and vim-paper
 - [ ] Test the light theme on a light KDE system
+
+## Feature pack 2026-11-30 (v0.3.2)
+
+[x] **Terminal to switcher**
+- [x] ↑ button next to ↓ (Ctrl+Shift+Up) opens the bottom terminal's cwd in the switcher's path mode
+
+[x] **Persistent project switcher**
+- [x] Switcher stays open, with its text, when switching to another window or opening the input's context menu
+
+[x] **File dialog**
+- [x] Browse button in the switcher (Ctrl+O file, Ctrl+Shift+O folder) opens the system file dialog: KDE's dialog with Dolphin's Places and bookmarks on Plasma
+- [x] Qt's fallback dialog lists the standard folders and the user-places.xbel bookmarks
 
 ## Upstream issues
 
