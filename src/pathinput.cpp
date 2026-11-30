@@ -1,7 +1,10 @@
 #include "pathinput.h"
 
 #include <QDir>
+#include <QFile>
 #include <QFileInfo>
+#include <QUrl>
+#include <QXmlStreamReader>
 
 QString collapseHome(const QString &path)
 {
@@ -61,4 +64,51 @@ CreateFolderResult createFolder(const QString &path)
     // mkpath also fails when a parent component is a file, which lands here
     // as Failed: the message for that is the same "could not create".
     return QDir().mkpath(path) ? CreateFolderResult::Created : CreateFolderResult::Failed;
+}
+
+QString nearestExistingFolder(const QString &path)
+{
+    QString dir = QDir::cleanPath(path);
+    while (!dir.isEmpty() && !QFileInfo(dir).isDir()) {
+        const QString parent = QFileInfo(dir).path();
+        if (parent == dir)          // reached "/" or "." without a match
+            return QString();
+        dir = parent;
+    }
+    return dir;
+}
+
+QStringList placesFromXbel(const QString &path)
+{
+    QFile file(path);
+    if (!file.open(QIODevice::ReadOnly))
+        return {};
+
+    QStringList places;
+    QXmlStreamReader xml(&file);
+    // State of the <bookmark> being read: its local folder (empty when it is
+    // not a local one) and whether its metadata hides it.
+    QString current;
+    bool hidden = false;
+    while (!xml.atEnd()) {
+        xml.readNext();
+        if (xml.isStartElement()) {
+            if (xml.name() == QLatin1String("bookmark")) {
+                const QUrl url(xml.attributes().value(QLatin1String("href")).toString());
+                current = url.isLocalFile() ? QDir::cleanPath(url.toLocalFile()) : QString();
+                hidden = false;
+            } else if (xml.name() == QLatin1String("IsHidden")) {
+                hidden = xml.readElementText().trimmed() == QLatin1String("true");
+            }
+        } else if (xml.isEndElement() && xml.name() == QLatin1String("bookmark")) {
+            if (!current.isEmpty() && !hidden && QFileInfo(current).isDir()
+                && !places.contains(current))
+                places << current;
+            current.clear();
+        }
+    }
+    // A file cut off midway is not trusted at all.
+    if (xml.hasError())
+        return {};
+    return places;
 }

@@ -1,6 +1,7 @@
 #pragma once
 
 #include <QString>
+#include <QStringList>
 
 // What the switcher's path mode makes of the line the user types: a path that
 // may start with "~", may be relative to nvim's cwd, and may restart midway.
@@ -40,3 +41,16 @@ enum class CreateFolderResult {
 /// Create the folder `path` names, parents included, so "a/b/c" works in one
 /// step. `path` is expected absolute (resolvePath() gives one).
 CreateFolderResult createFolder(const QString &path);
+
+/// The closest existing folder at or above `path`: the path itself when it is
+/// a folder, else the first parent that is. Used as the file dialog's start
+/// directory for a half-typed path. `path` is expected absolute
+/// (resolvePath() gives one); empty in, empty out.
+QString nearestExistingFolder(const QString &path);
+
+/// Local folders bookmarked in an XBEL file such as KDE's
+/// ~/.local/share/user-places.xbel (Dolphin's Places panel), in file order.
+/// Skips non-local entries (trash:/, remote:/, search URLs), entries marked
+/// hidden (<IsHidden>true</IsHidden> in their metadata) and folders that no
+/// longer exist. A missing or malformed file gives an empty list.
+QStringList placesFromXbel(const QString &path);

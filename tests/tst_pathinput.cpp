@@ -5,6 +5,7 @@
 #include <QFileInfo>
 #include <QTemporaryDir>
 #include <QTest>
+#include <QUrl>
 
 /// The switcher's path mode input: "~" handling, restarting a path midway and
 /// resolving it against nvim's cwd. HOME is redirected by the test runner, so
@@ -119,6 +120,85 @@ private slots:
         const CreateFolderResult result = createFolder(locked + QStringLiteral("/new"));
         QFile::setPermissions(locked, QFile::ReadOwner | QFile::WriteOwner | QFile::ExeOwner);
         QCOMPARE(result, CreateFolderResult::Failed);
+    }
+
+    /// Start directory of the file dialog for a half-typed path.
+    void findsTheNearestExistingFolder()
+    {
+        QTemporaryDir tmp;
+        QVERIFY(tmp.isValid());
+        const QDir root(tmp.path());
+        QVERIFY(root.mkpath(QStringLiteral("a/b")));
+        QFile f(root.filePath(QStringLiteral("a/file.txt")));
+        QVERIFY(f.open(QIODevice::WriteOnly));
+        f.close();
+
+        const QString ab = root.filePath(QStringLiteral("a/b"));
+        QCOMPARE(nearestExistingFolder(ab), ab);
+        QCOMPARE(nearestExistingFolder(ab + QStringLiteral("/")), ab);
+        QCOMPARE(nearestExistingFolder(ab + QStringLiteral("/not/yet")), ab);
+        QCOMPARE(nearestExistingFolder(root.filePath(QStringLiteral("a/file.txt"))),
+                 root.filePath(QStringLiteral("a")));
+        QCOMPARE(nearestExistingFolder(QString()), QString());
+    }
+
+    /// Dolphin's Places file: local folders in order, everything else left out.
+    void readsPlacesFromXbel()
+    {
+        QTemporaryDir tmp;
+        QVERIFY(tmp.isValid());
+        const QDir root(tmp.path());
+        for (const char *name : {"one", "two", "hidden"})
+            QVERIFY(root.mkdir(QLatin1String(name)));
+        const auto url = [&](const char *name) {
+            return QUrl::fromLocalFile(root.filePath(QLatin1String(name))).toString();
+        };
+
+        const QString xbel = QStringLiteral(
+            "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n"
+            "<!DOCTYPE xbel>\n"
+            "<xbel xmlns:bookmark=\"http://www.freedesktop.org/standards/desktop-bookmarks\">\n"
+            " <info><metadata owner=\"http://www.kde.org\">"
+            "<GroupState-Places-IsHidden>false</GroupState-Places-IsHidden></metadata></info>\n"
+            " <bookmark href=\"%1\"><title>Two</title></bookmark>\n"
+            " <bookmark href=\"trash:/\"><title>Trash</title></bookmark>\n"
+            " <bookmark href=\"remote:/\"><title>Network</title></bookmark>\n"
+            " <bookmark href=\"%2\"><title>Hidden</title><info>"
+            "<metadata owner=\"http://www.kde.org\"><IsHidden>true</IsHidden></metadata>"
+            "</info></bookmark>\n"
+            " <bookmark href=\"%3\"><title>Gone</title></bookmark>\n"
+            " <bookmark href=\"%4\"><title>One</title><info>"
+            "<metadata owner=\"http://www.kde.org\"><IsHidden>false</IsHidden></metadata>"
+            "</info></bookmark>\n"
+            " <bookmark href=\"%1\"><title>Two again</title></bookmark>\n"
+            "</xbel>\n")
+            .arg(url("two"), url("hidden"), url("gone"), url("one"));
+
+        const QString path = root.filePath(QStringLiteral("user-places.xbel"));
+        QFile f(path);
+        QVERIFY(f.open(QIODevice::WriteOnly));
+        f.write(xbel.toUtf8());
+        f.close();
+
+        QCOMPARE(placesFromXbel(path),
+                 QStringList({root.filePath(QStringLiteral("two")),
+                              root.filePath(QStringLiteral("one"))}));
+    }
+
+    void ignoresAMissingOrBrokenXbel()
+    {
+        QTemporaryDir tmp;
+        QVERIFY(tmp.isValid());
+        const QDir root(tmp.path());
+        QCOMPARE(placesFromXbel(root.filePath(QStringLiteral("absent.xbel"))), QStringList());
+
+        const QString path = root.filePath(QStringLiteral("broken.xbel"));
+        QFile f(path);
+        QVERIFY(f.open(QIODevice::WriteOnly));
+        f.write(QStringLiteral("<xbel><bookmark href=\"%1\">")
+                    .arg(QUrl::fromLocalFile(root.path()).toString()).toUtf8());
+        f.close();
+        QCOMPARE(placesFromXbel(path), QStringList());
     }
 };
 
