@@ -99,7 +99,8 @@ signals:
 
 protected:
     /// Keeps the box centered while the parent window resizes and dismisses
-    /// on focus loss or Esc (filters on the embedded line edit).
+    /// when focus moves elsewhere in the window or on Esc (filters on the
+    /// embedded line edit). Switching to another window keeps it open.
     bool eventFilter(QObject *watched, QEvent *event) override;
     /// Closing the switcher abandons the file lists being built for it.
     void hideEvent(QHideEvent *event) override;
