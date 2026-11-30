@@ -120,17 +120,18 @@
 
 ## New feature pack
 
-**Diff view adjustment**
-- Add some context to diff viewer to see 1-2 lines before and after added/removed content 
-- Fix bug, where nvbeam would freeze when diff viewer is expanded a file is being edited.
-- Diff viewer sometimes causes High CPU spikes when many new lines are added to a file or when a big new file is created.
+[x] **Diff view adjustment**
+- [x] Add some context to diff viewer to see 1-2 lines before and after added/removed content 
+- [x] Fix bug, where nvbeam would freeze when diff viewer is expanded a file is being edited.
+- [x] Diff viewer sometimes causes High CPU spikes when many new lines are added to a file or when a big new file is created.
 
-**File switcher**
-- After pressing Ctrl+P and then Ctrl+D the file switcher always prepends ~/ when the user is typing. Sometimes two ~/~/ end up being in front of the path
-- Real fzf search tree in Ctrl+D mode - show more fuzzy options and sub-folders
+[x] **File switcher**
+- [x] After pressing Ctrl+P and then Ctrl+D the file switcher always prepends ~/ when the user is typing. Sometimes two ~/~/ end up being in front of the path
+- [x] Real fzf search tree in Ctrl+D mode - show more fuzzy options and sub-folders
 
-**Light theme**
-- Create a light themes: Catpuccin Late and vim-paper
+[x] **Light theme**
+- [x] Create a light themes: Catpuccin Late and vim-paper
+- [ ] Test the light theme on a light KDE system
 
 ## Upstream issues
 
