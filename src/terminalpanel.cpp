@@ -195,6 +195,14 @@ TerminalPanel::TerminalPanel(const TerminalConfig &cfg, QWidget *parent)
                            : Shortcuts::hint(QStringLiteral("Send nvim cwd to all terminals"),
                                              Shortcuts::broadcastCwd()));
     connect(cwdAct, &QAction::triggered, this, &TerminalPanel::cwdBroadcastRequested);
+    // Bottom panel only: the side panel usually runs a CLI agent, not a shell
+    // the user navigates around with cd.
+    if (!m_cfg.sidePanel) {
+        auto *switcherAct = m_toolbar->addAction("↑");
+        switcherAct->setToolTip(Shortcuts::hint(QStringLiteral("Open terminal cwd in project switcher"),
+                                                Shortcuts::terminalCwdToSwitcher()));
+        connect(switcherAct, &QAction::triggered, this, &TerminalPanel::switcherAtCwdRequested);
+    }
     auto *closeAct = m_toolbar->addAction("✕", this, &TerminalPanel::removeCurrentTerminal);
     closeAct->setToolTip(Shortcuts::hint(QStringLiteral("Close terminal"),
                                          Shortcuts::closeTerminalSplit()));
@@ -436,6 +444,18 @@ QString TerminalPanel::runningCommand() const
 #else
     return QString();
 #endif
+}
+
+QString TerminalPanel::currentWorkingDirectory() const
+{
+#ifdef NVBEAM_HAS_TERMINAL
+    if (m_currentTerm) {
+        const QString dir = m_currentTerm->workingDirectory();
+        if (!dir.isEmpty())
+            return dir;
+    }
+#endif
+    return m_cwd;
 }
 
 void TerminalPanel::adoptProject(const QString &dir, const QStringList &commands)

@@ -183,13 +183,23 @@ SwitcherWidget::SwitcherWidget(const Theme &theme, QWidget *parent)
 
 void SwitcherWidget::open(const QList<SwitcherItem> &items, const QString &baseDir)
 {
+    openInMode(items, baseDir, Mode::Projects);
+}
+
+void SwitcherWidget::openPath(const QList<SwitcherItem> &items, const QString &baseDir)
+{
+    openInMode(items, baseDir, Mode::Path);
+}
+
+void SwitcherWidget::openInMode(const QList<SwitcherItem> &items, const QString &baseDir, Mode mode)
+{
     m_items = items;
     m_baseDir = baseDir.isEmpty() ? QDir::homePath() : baseDir;
     resetPathIndexes();   // the tree may have changed since the last opening
-    // Always reopen in project mode, prefilled with nothing: setMode() does
-    // the clear and the refilter, including the already-empty case that
-    // textChanged would not cover.
-    setMode(Mode::Projects);
+    // Always reopen fresh: setMode() replaces the text (empty in project
+    // mode, the base directory in path mode) and refilters, including the
+    // already-empty case that textChanged would not cover.
+    setMode(mode);
     recenter();
     show();
     raise();

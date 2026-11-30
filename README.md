@@ -142,6 +142,8 @@ Any unrecognized arguments are passed directly to the embedded Neovim process.
 | Ctrl+Mouse wheel | Increase/decrease the font size of the pane under the pointer |
 | Ctrl+Shift+X | Maximize the focused pane (nvim buffer, bottom terminal or side terminal); press again to restore |
 | Ctrl+Shift+P | Toggle the project switcher (Ctrl+D inside it switches between project search and path mode, Ctrl+P pins a folder as a project, Ctrl+N creates a new folder) |
+| Ctrl+Shift+Down | Send nvim's cwd to all bottom terminal splits (same as the ↓ button) |
+| Ctrl+Shift+Up | Open the active bottom terminal's cwd in the project switcher's path mode (same as the ↑ button) |
 | Ctrl+Shift+B | Toggle the git branch switcher, from anywhere in the window including inside a terminal (also opens by clicking the statusline's git segment) |
 | Ctrl+Shift+L | Open the link in the focused terminal's selection |
 | Ctrl+Shift+R | Toggle the change review panel (git diff of the worktree, opens right of the side terminal) |

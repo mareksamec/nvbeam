@@ -60,6 +60,11 @@ public:
     /// against (nvim's cwd); empty falls back to the home directory.
     void open(const QList<SwitcherItem> &items, const QString &baseDir = QString());
 
+    /// Same as open(), but starts in path mode at `baseDir`, so its contents
+    /// are listed and Enter, Ctrl+N and Ctrl+P act on it right away. Used to
+    /// hand a terminal's cwd to the switcher.
+    void openPath(const QList<SwitcherItem> &items, const QString &baseDir);
+
     /// Replace the item set of an open switcher, keeping the mode, the typed
     /// text and the highlighted row. Used after a pin changes the list.
     void setItems(const QList<SwitcherItem> &items);
@@ -111,6 +116,8 @@ private:
     /// a path do not share a syntax - so path mode starts prefilled with the
     /// base directory and project mode starts empty.
     void setMode(Mode mode);
+    /// Shared body of open() and openPath(): reset to `mode` and show.
+    void openInMode(const QList<SwitcherItem> &items, const QString &baseDir, Mode mode);
     /// textChanged handler: dispatches to the active mode's filter.
     void refilter(const QString &text);
     void refilterProjects(const QString &query);
