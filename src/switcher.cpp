@@ -6,6 +6,7 @@
 #include <QAction>
 #include <QDir>
 #include <QEvent>
+#include <QFileDialog>
 #include <QFileInfo>
 #include <QKeyEvent>
 #include <QLabel>
@@ -17,7 +18,9 @@
 #include <QProcess>
 #include <QThread>
 #include <QSignalBlocker>
+#include <QStandardPaths>
 #include <QTimer>
+#include <QUrl>
 #include <QVBoxLayout>
 
 namespace {
@@ -68,16 +71,18 @@ constexpr int kMaxPathEntries = 200;
 /// listing, so browsing one folder at a time works as before.
 constexpr int kRecursiveMinChars = 2;
 
-/// New-folder button icon: drawn in a kIconUnits x kIconUnits box, rendered at
-/// these device pixel ratios so it stays sharp on HiDPI screens.
+/// Input button icons: drawn in a kIconUnits x kIconUnits box, rendered at
+/// these device pixel ratios so they stay sharp on HiDPI screens.
 constexpr int kIconUnits = 16;
 constexpr qreal kIconStroke = 1.3;
 constexpr int kIconScales[] = {1, 2, 3};
 
-/// Folder outline with a "+" inside, in the theme's text colour. Painted
-/// rather than shipped as a file: it follows the theme (light and dark) and
-/// needs neither Qt6::Svg nor an icon theme, which BSD and Windows lack.
-QIcon newFolderIcon(const QColor &color)
+/// An input button icon in the theme's text colour, drawn by `draw` with a
+/// round-capped pen and no brush. Painted rather than shipped as a file: it
+/// follows the theme (light and dark) and needs neither Qt6::Svg nor an icon
+/// theme, which BSD and Windows lack.
+template<typename Draw>
+QIcon paintedIcon(const QColor &color, Draw draw)
 {
     QIcon icon;
     for (const int scale : kIconScales) {
@@ -92,7 +97,18 @@ QIcon newFolderIcon(const QColor &color)
         pen.setJoinStyle(Qt::RoundJoin);
         p.setPen(pen);
         p.setBrush(Qt::NoBrush);
+        draw(p);
+        p.end();
 
+        icon.addPixmap(pix);
+    }
+    return icon;
+}
+
+/// New-folder button: a folder outline with a "+" inside.
+QIcon newFolderIcon(const QColor &color)
+{
+    return paintedIcon(color, [](QPainter &p) {
         // Folder: tab on the top left, body below it.
         QPainterPath folder;
         folder.moveTo(1.5, 3.5);
@@ -107,11 +123,48 @@ QIcon newFolderIcon(const QColor &color)
         // Plus, centered in the body.
         p.drawLine(QPointF(8.0, 7.0), QPointF(8.0, 11.5));
         p.drawLine(QPointF(5.75, 9.25), QPointF(10.25, 9.25));
-        p.end();
+    });
+}
 
-        icon.addPixmap(pix);
+/// Browse button: the rows of a detailed file list, a dot and a line each.
+QIcon browseIcon(const QColor &color)
+{
+    return paintedIcon(color, [](QPainter &p) {
+        for (const qreal y : {4.0, 8.0, 12.0}) {
+            p.drawPoint(QPointF(2.5, y));
+            p.drawLine(QPointF(5.5, y), QPointF(13.5, y));
+        }
+    });
+}
+
+/// Where KDE keeps the Places panel shared by Dolphin and the file dialogs.
+QString userPlacesFile()
+{
+    return QStandardPaths::writableLocation(QStandardPaths::GenericDataLocation)
+        + QStringLiteral("/user-places.xbel");
+}
+
+/// Sidebar of Qt's own file dialog, for when no platform dialog replaces it:
+/// the usual folders, then the user's Dolphin bookmarks. Native dialogs
+/// ignore it and show their own Places.
+QList<QUrl> fallbackSidebarUrls()
+{
+    QStringList dirs;
+    for (const auto location : {QStandardPaths::HomeLocation, QStandardPaths::DesktopLocation,
+                                QStandardPaths::DocumentsLocation,
+                                QStandardPaths::DownloadLocation}) {
+        const QString dir = QStandardPaths::writableLocation(location);
+        if (!dir.isEmpty() && QFileInfo(dir).isDir() && !dirs.contains(dir))
+            dirs << dir;
     }
-    return icon;
+    for (const QString &dir : placesFromXbel(userPlacesFile())) {
+        if (!dirs.contains(dir))
+            dirs << dir;
+    }
+    QList<QUrl> urls;
+    for (const QString &dir : dirs)
+        urls << QUrl::fromLocalFile(dir);
+    return urls;
 }
 
 } // namespace
@@ -149,6 +202,11 @@ SwitcherWidget::SwitcherWidget(const Theme &theme, QWidget *parent)
                                            QLineEdit::TrailingPosition);
     m_newFolderAction->setToolTip(QStringLiteral("New folder (Ctrl+N)"));
     connect(m_newFolderAction, &QAction::triggered, this, &SwitcherWidget::newFolder);
+    // Browse button next to it: the file dialog (Ctrl+O). Folders have their
+    // own key (Ctrl+Shift+O), since one native dialog cannot pick both.
+    m_browseAction = m_input->addAction(browseIcon(theme.subtext), QLineEdit::TrailingPosition);
+    m_browseAction->setToolTip(QStringLiteral("Browse files (Ctrl+O) · folders (Ctrl+Shift+O)"));
+    connect(m_browseAction, &QAction::triggered, this, [this]() { browse(false); });
 
     m_list = new QListWidget(this);
     // Focus stays in the line edit; clicks on items still select and activate,
@@ -394,6 +452,7 @@ void SwitcherWidget::askSideCommand(const QString &dir, const QString &suggestio
         m_input->selectAll();
     }
     m_newFolderAction->setVisible(false);   // the line holds a command now
+    m_browseAction->setVisible(false);
     m_list->hide();
     setStatus();
     adjustSize();
@@ -405,6 +464,7 @@ void SwitcherWidget::cancelPin()
     m_pinDir.clear();
     m_mode = m_pinReturnMode;
     m_newFolderAction->setVisible(true);
+    m_browseAction->setVisible(true);
     {
         QSignalBlocker blocker(m_input);
         m_input->setText(m_pinReturnText);
@@ -432,11 +492,12 @@ void SwitcherWidget::setStatus(const QString &message)
         break;
     case Mode::Path:
         m_status->setText(
-            QStringLiteral("Tab completes · Ctrl+P pins · Ctrl+N new folder · Ctrl+D projects"));
+            QStringLiteral("Tab completes · Ctrl+P pins · Ctrl+N new folder · "
+                           "Ctrl+O / Ctrl+Shift+O browse · Ctrl+D projects"));
         break;
     case Mode::Projects:
         m_status->setText(QStringLiteral(
-            "Ctrl+P pins the highlighted folder · Ctrl+N new folder · Ctrl+D opens a path"));
+            "Ctrl+P pins · Ctrl+N new folder · Ctrl+O / Ctrl+Shift+O browse · Ctrl+D opens a path"));
         break;
     }
 }
@@ -715,6 +776,43 @@ void SwitcherWidget::newFolder()
     }
 }
 
+void SwitcherWidget::browse(bool folders)
+{
+    if (m_mode == Mode::PinCommand)
+        return;
+    // Start where the switcher points: the typed path (or the part of it that
+    // exists) in path mode, nvim's cwd in project mode.
+    QString startDir = m_mode == Mode::Path
+        ? nearestExistingFolder(resolvePath(m_input->text(), m_baseDir))
+        : QString();
+    if (startDir.isEmpty())
+        startDir = m_baseDir;
+
+    // An instance, not the static helpers: the fallback sidebar needs one. On
+    // KDE the platform theme swaps in KDE's own dialog (Dolphin's Places,
+    // bookmarks and detailed view); the portal gives the same dialog there.
+    QFileDialog dialog(window(), folders ? QStringLiteral("Open folder")
+                                         : QStringLiteral("Open file"), startDir);
+    dialog.setFileMode(folders ? QFileDialog::Directory : QFileDialog::ExistingFile);
+    if (folders)
+        dialog.setOption(QFileDialog::ShowDirsOnly);
+    dialog.setSidebarUrls(fallbackSidebarUrls());
+
+    // The switcher stays open behind the modal dialog: its focus leaves for
+    // another window, which does not dismiss it. Cancel returns to it as is.
+    const bool accepted = dialog.exec() == QDialog::Accepted;
+    const QStringList picked = dialog.selectedFiles();
+    if (!accepted || picked.isEmpty() || !isVisible())
+        return;
+    const QFileInfo info(picked.first());
+    if (!info.exists())
+        return;
+    // Same path as a picked row: MainWindow opens a folder as a project and
+    // a file with :e.
+    hide();
+    emit itemSelected(itemForPath(info));
+}
+
 void SwitcherWidget::togglePin()
 {
     // Path mode pins what is typed, even when the list below it highlights a
@@ -844,6 +942,13 @@ bool SwitcherWidget::eventFilter(QObject *watched, QEvent *event)
             // mode to type one (project mode).
             if (ke->modifiers().testFlag(Qt::ControlModifier)) {
                 newFolder();
+                return true;
+            }
+            break;
+        case Qt::Key_O:
+            // Ctrl+O browses for a file, Ctrl+Shift+O for a folder.
+            if (ke->modifiers().testFlag(Qt::ControlModifier)) {
+                browse(ke->modifiers().testFlag(Qt::ShiftModifier));
                 return true;
             }
             break;

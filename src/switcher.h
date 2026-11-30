@@ -43,6 +43,8 @@ struct SwitcherItem {
 /// real directory tree, so any folder or file can be opened without being
 /// pinned or recently used. Path mode can also create the typed folder
 /// (Ctrl+N, the folder button in the input, or the "+ Create folder" row).
+/// Ctrl+O (or the browse button) and Ctrl+Shift+O open the platform's file
+/// dialog for picking a file or a folder visually.
 class SwitcherWidget : public QFrame
 {
     Q_OBJECT
@@ -162,6 +164,10 @@ private:
     /// creates the folder the input names and lists it, so Enter opens it and
     /// Ctrl+P pins it through the existing flows.
     void newFolder();
+    /// Ctrl+O and the browse button (`folders` false), Ctrl+Shift+O (true):
+    /// pick a file or a folder in the platform's file dialog, starting at the
+    /// typed path or nvim's cwd. The pick is emitted like a picked row.
+    void browse(bool folders);
     /// Append the "+ Create folder" row to `indices` (and m_pathItems) when the
     /// typed path `raw` names something that does not exist yet.
     void appendCreateRow(const QString &raw, QList<int> &indices);
@@ -183,6 +189,7 @@ private:
     QLabel *m_status = nullptr;       // key hints, and pin feedback
     QTimer *m_statusTimer = nullptr;  // clears a transient message
     QAction *m_newFolderAction = nullptr; // folder button inside the input
+    QAction *m_browseAction = nullptr;    // file dialog button inside the input
     QList<SwitcherItem> m_items;      // full item set, switcher order
     QList<SwitcherItem> m_pathItems;  // path-mode candidates, display order
     QList<int> m_visible;             // indices into source(), filtered order
