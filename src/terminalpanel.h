@@ -120,6 +120,12 @@ public:
     /// on platforms without /proc (BSD support is still to come).
     QString runningCommand() const;
 
+    /// Working directory of the active split's shell. qtermwidget reads it
+    /// from /proc/<shell pid>/cwd on Linux; elsewhere (BSD) it only knows the
+    /// directory the shell started in. Falls back to the panel's own cwd when
+    /// there is no split or the shell has not started.
+    QString currentWorkingDirectory() const;
+
     /// Open the first link found in the active split's selection. This is the
     /// fallback for links qtermwidget's own URL filter does not detect (TUI
     /// applications that wrap a URL themselves, or links written without a
@@ -132,6 +138,10 @@ signals:
     /// Emitted when the user clicks the "send cwd" toolbar button; MainWindow
     /// resolves the current nvim cwd and calls broadcastCwd() with it.
     void cwdBroadcastRequested();
+    /// Emitted when the user clicks the "terminal cwd to switcher" toolbar
+    /// button (bottom panel only); MainWindow opens the project switcher in
+    /// path mode at currentWorkingDirectory().
+    void switcherAtCwdRequested();
     /// Emitted when the user clicks the review button (side panel only):
     /// MainWindow toggles the change review panel next to this one.
     void changeReviewRequested();

@@ -99,6 +99,7 @@
 - [x] Ctrl+Shift+X also maximizes the bottom or side terminal
 - [x] Project switcher path mode (Ctrl+D) with Tab completion against the directory tree
 - [x] Create a new folder from the project switcher (Ctrl+N or the folder button)
+- [x] Terminal ↑ button (Ctrl+Shift+Up) opens the bottom terminal's cwd in the switcher's path mode
 
 ## Side TERM - AI agent features
 

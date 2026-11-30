@@ -21,6 +21,11 @@ inline QKeySequence splitTerminal() { return QKeySequence(Qt::CTRL | Qt::SHIFT |
 inline QKeySequence closeTerminalSplit() { return QKeySequence(Qt::CTRL | Qt::SHIFT | Qt::Key_W); }
 inline QKeySequence openSelectedLink() { return QKeySequence(Qt::CTRL | Qt::SHIFT | Qt::Key_L); }
 inline QKeySequence broadcastCwd() { return QKeySequence(Qt::CTRL | Qt::SHIFT | Qt::Key_Down); }
+// The reverse of broadcastCwd(): the terminal's cwd goes up into the switcher.
+inline QKeySequence terminalCwdToSwitcher()
+{
+    return QKeySequence(Qt::CTRL | Qt::SHIFT | Qt::Key_Up);
+}
 inline QKeySequence toggleSelectionMode()
 {
     return QKeySequence(Qt::CTRL | Qt::SHIFT | Qt::Key_Period);

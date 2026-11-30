@@ -429,6 +429,12 @@ MainWindow::MainWindow(const Config &cfg, const QStringList &nvimArgs, QWidget *
     auto *termCwdShortcut = new QShortcut(Shortcuts::broadcastCwd(), this);
     connect(termCwdShortcut, &QShortcut::activated, m_terminal, &TerminalPanel::cwdBroadcastRequested);
 
+    // Ctrl+Shift+Up is the reverse, the same action as the ↑ toolbar button:
+    // the bottom terminal's cwd opens in the switcher's path mode.
+    auto *switcherCwdShortcut = new QShortcut(Shortcuts::terminalCwdToSwitcher(), this);
+    connect(switcherCwdShortcut, &QShortcut::activated, m_terminal,
+            &TerminalPanel::switcherAtCwdRequested);
+
     // Ctrl+Shift+. toggles text selection mode (terminal-style selection in
     // the nvim buffer regardless of nvim's 'mouse' option).
     auto *selModeShortcut = new QShortcut(Shortcuts::toggleSelectionMode(), this);
@@ -492,6 +498,13 @@ MainWindow::MainWindow(const Config &cfg, const QStringList &nvimArgs, QWidget *
     };
     connectCwdBroadcast(m_terminal);
     connectCwdBroadcast(m_sideTerminal);
+
+    // Arrow-up toolbar button (bottom panel only): the reverse direction. The
+    // active split's cwd opens in the switcher's path mode, ready to be
+    // opened (Enter), pinned (Ctrl+P) or to get a new subfolder (Ctrl+N).
+    connect(m_terminal, &TerminalPanel::switcherAtCwdRequested, this, [this]() {
+        m_switcher->openPath(switcherItems(), m_terminal->currentWorkingDirectory());
+    });
 
     // Paste shortcuts: route to terminal or nvim depending on focus
     auto pasteHandler = [this]() {
