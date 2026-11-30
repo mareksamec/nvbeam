@@ -788,7 +788,14 @@ bool SwitcherWidget::eventFilter(QObject *watched, QEvent *event)
         return QFrame::eventFilter(watched, event);
 
     if (event->type() == QEvent::FocusOut) {
-        dismiss();
+        // Focus that leaves the whole window (another app, or a dialog of our
+        // own) or goes to a popup (the input's context menu) comes back to
+        // the input by itself: Qt restores the window's focus widget on
+        // reactivation. Stay open so the typed text and mode survive it.
+        // Only focus moved elsewhere inside the window dismisses.
+        const Qt::FocusReason reason = static_cast<QFocusEvent *>(event)->reason();
+        if (reason != Qt::ActiveWindowFocusReason && reason != Qt::PopupFocusReason)
+            dismiss();
         return false;
     }
     if (event->type() == QEvent::KeyPress) {
