@@ -42,6 +42,7 @@ concurrency:
 
 jobs:
   build:
+    name: build (${{ matrix.image }}, optional features ${{ matrix.optional }})
     # Merging a PR pushes a "Merge pull request" commit to main; the PR run
     # already built and tested that code, so skip it. Direct pushes still build.
     if: github.event_name != 'push' || !startsWith(github.event.head_commit.message, 'Merge pull request')
@@ -49,12 +50,22 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - os: ubuntu-24.04
-            terminal: ON
-          - os: ubuntu-22.04
-            terminal: OFF
+          # Ubuntu 26.04 is the first LTS with Qt6 builds of qtermwidget and
+          # the KF6 syntax library: the full feature set, as the release deb
+          # is built. libutf8proc-dev: qtermwidget's CMake target links
+          # libutf8proc.so, but libqtermwidget6-2-dev does not pull it in.
+          - image: ubuntu:26.04
+            optional: ON
+            packages: libkf6syntaxhighlighting-dev libqtermwidget6-2-dev libutf8proc-dev
+          # Oldest supported Qt (6.2) with both optional features off.
+          - image: ubuntu:22.04
+            optional: OFF
+            packages: ''
 
-    runs-on: ${{ matrix.os }}
+    runs-on: ubuntu-latest
+    container: ${{ matrix.image }}
+    env:
+      DEBIAN_FRONTEND: noninteractive
     timeout-minutes: 15
 
     steps:
@@ -62,34 +73,22 @@ jobs:
 
       - name: Install dependencies
         run: |
-          sudo apt-get update
-          sudo apt-get install -y \
-            cmake \
-            g++ \
-            qt6-base-dev \
-            libgl1-mesa-dev
-
-      - name: Install KF6SyntaxHighlighting (if available)
-        run: |
-          # Absent before Ubuntu 25.04; the build then falls back to plain
-          # diff coloring, which is a supported configuration.
-          sudo apt-get install -y libkf6syntaxhighlighting-dev || \
-          echo "libkf6syntaxhighlighting-dev not available - building without code coloring"
-
-      - name: Install qtermwidget6 (if available)
-        if: matrix.terminal == 'ON'
-        run: |
-          sudo apt-get install -y qtermwidget6-dev || \
-          sudo apt-get install -y libqtermwidget6-1-dev || \
-          echo "qtermwidget6 not available — building without terminal"
+          apt-get update
+          apt-get install -y git ca-certificates cmake g++ qt6-base-dev libgl1-mesa-dev \
+            ${{ matrix.packages }}
 
       - name: Configure
         run: |
-          cmake -B build -DCMAKE_BUILD_TYPE=Release \
-            -DNVBEAM_TERMINAL=${{ matrix.terminal }} -DNVBEAM_TESTS=ON
+          cmake -B build -DCMAKE_BUILD_TYPE=Release -DNVBEAM_TESTS=ON \
+            -DNVBEAM_TERMINAL=${{ matrix.optional }} -DNVBEAM_SYNTAX=${{ matrix.optional }}
 
       - name: Build
         run: cmake --build build -j$(nproc)
+
+      - name: Check the terminal was linked
+        if: matrix.optional == 'ON'
+        # CMake only warns when qtermwidget is missing, so check the binary.
+        run: ldd build/nvbeam | grep -q libqtermwidget6
 
       - name: Test
         working-directory: build
