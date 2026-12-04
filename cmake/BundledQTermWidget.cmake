@@ -12,7 +12,7 @@
 
 # Fork commit to build: upstream tag 2.5.0 plus Sixel images (branch "sixel").
 # Bump together with the features nvbeam starts using.
-set(NVBEAM_QTERMWIDGET_GIT_TAG "5d7448b4d05eba5dc619875d10a1c85a3c39bfee"
+set(NVBEAM_QTERMWIDGET_GIT_TAG "e5546d729d05d1b125194fe25bd77519639c07ea"
     CACHE STRING "Commit of the qtermwidget fork to build")
 
 # SOURCE_SUBDIR points at a directory without a CMakeLists.txt, so
