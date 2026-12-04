@@ -748,9 +748,8 @@ QTermWidget *TerminalPanel::createTermWidget(const QString &command)
     term->setWorkingDirectory(m_cwd);
     term->setTerminalOpacity(1.0);
 
-    // NOTE: Sixel image protocol is not supported by upstream QTermWidget.
-    // Tracking: https://github.com/lxqt/qtermwidget — no sixel code exists.
-    // When/if upstream adds sixel support, enable it here.
+    // Sixel images need nothing here: the bundled qtermwidget fork decodes
+    // and draws them itself (a system qtermwidget shows none).
 
     // Installed unconditionally: copy-on-select (gated by m_cfg.copyOnSelect
     // inside eventFilter() itself - qtermwidget only mirrors the selection to

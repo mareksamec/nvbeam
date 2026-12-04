@@ -101,6 +101,26 @@ Rejected:
    pty code builds there with OpenBSD's Qt is untested (the OpenBSD
    workflow is manual).
 
+### Progress (fork branch `sixel`, pinned by nvbeam)
+
+Steps 1 and 2 are implemented as five fork commits on top of 2.5.0, each
+building on its own: Sixel decoder, images kept in `Screen`, drawing in
+`TerminalDisplay`, the DCS parser hook with the DA1/XTSMGRAPHICS/DECSDM
+replies, and the pixel size reports. Tested headless
+(`tst_sixeldecoder`, `tst_sixelemulation`, and decoding ImageMagick and chafa
+output against the source image); not yet tested in the app.
+
+Differences from the plan below:
+- The decoder is a standalone `SixelDecoder` class with its own state
+  machine instead of Konsole's tokenizer-bound code, since qtermwidget's
+  parser is the older token based one.
+- Images are decoded to ARGB32, not indexed: transparent backgrounds
+  (P2 = 1) work, and redefining a color register does not recolor pixels
+  already painted.
+- Images are measured in logical pixels; on a HiDPI screen they show at
+  1 image pixel per logical pixel, as in Konsole.
+- Per-image limit 4096 x 4096 pixels, per-screen limit 256 MiB.
+
 ### 1. Shared image support (fork)
 
 1. Port the placement model into `Screen`: add, scroll with the text, delete

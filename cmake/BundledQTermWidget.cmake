@@ -10,9 +10,9 @@
 # files, nothing to collide with a system package, and a build-tree binary
 # works without installing.
 
-# Fork commit to build (currently upstream tag 2.5.0). Bump together with the
-# features nvbeam starts using.
-set(NVBEAM_QTERMWIDGET_GIT_TAG "9b88d2659dbaeb297ff9a90debb76e5a5016209b"
+# Fork commit to build: upstream tag 2.5.0 plus Sixel images (branch "sixel").
+# Bump together with the features nvbeam starts using.
+set(NVBEAM_QTERMWIDGET_GIT_TAG "5d7448b4d05eba5dc619875d10a1c85a3c39bfee"
     CACHE STRING "Commit of the qtermwidget fork to build")
 
 # SOURCE_SUBDIR points at a directory without a CMakeLists.txt, so
