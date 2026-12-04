@@ -115,7 +115,7 @@ jobs:
             qt6-qtbase-devel \
             mesa-libGL-devel \
             kf6-syntax-highlighting-devel \
-            qtermwidget
+            qtermwidget-devel
 
       - name: Configure
         run: cmake -B build -DCMAKE_BUILD_TYPE=Release -DNVBEAM_TERMINAL=ON -DNVBEAM_TESTS=ON

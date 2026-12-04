@@ -51,19 +51,23 @@ jobs:
 
   build-deb:
     needs: check-version
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-latest
     timeout-minutes: 20
+    # Ubuntu 26.04 is the first LTS with Qt6 builds of qtermwidget and the KF6
+    # syntax library, so the deb gets the terminal and diff code coloring.
+    container: ubuntu:26.04
+    env:
+      DEBIAN_FRONTEND: noninteractive
     steps:
       - uses: actions/checkout@v7
 
       - name: Install dependencies
         run: |
-          sudo apt-get update
-          sudo apt-get install -y cmake g++ qt6-base-dev libgl1-mesa-dev
-          # KF6 build of the syntax library; absent before Ubuntu 25.04, and
-          # without it the deb is built without code coloring in review diffs.
-          sudo apt-get install -y libkf6syntaxhighlighting-dev || \
-          echo "libkf6syntaxhighlighting-dev not available - deb without code coloring"
+          apt-get update
+          # libutf8proc-dev: qtermwidget's CMake target links libutf8proc.so,
+          # but Ubuntu's libqtermwidget6-2-dev does not pull it in.
+          apt-get install -y git ca-certificates cmake g++ qt6-base-dev libgl1-mesa-dev \
+            libkf6syntaxhighlighting-dev libqtermwidget6-2-dev libutf8proc-dev
 
       - name: Build
         run: |
@@ -72,6 +76,15 @@ jobs:
 
       - name: Package DEB
         run: cd build && cpack -G DEB
+
+      - name: Check the deb has the terminal
+        run: |
+          # Same guard as the RPM job: the qtermwidget dependency is only added
+          # when the terminal was linked.
+          if ! dpkg-deb -f build/*.deb Depends | grep -q 'libqtermwidget6'; then
+            echo "::error::deb was built without the embedded terminal (libqtermwidget6-2-dev missing?)"
+            exit 1
+          fi
 
       - uses: actions/upload-artifact@v7
         with:
@@ -90,7 +103,8 @@ jobs:
         run: |
           dnf install -y \
             git cmake gcc-c++ rpm-build \
-            qt6-qtbase-devel mesa-libGL-devel kf6-syntax-highlighting-devel
+            qt6-qtbase-devel mesa-libGL-devel kf6-syntax-highlighting-devel \
+            qtermwidget-devel
 
       - name: Build
         run: |
@@ -99,6 +113,17 @@ jobs:
 
       - name: Package RPM
         run: cd build && cpack -G RPM
+
+      - name: Check the RPM has the terminal
+        run: |
+          # CMake only warns when qtermwidget is missing and builds without the
+          # terminal, so a lost build dependency would otherwise ship an RPM
+          # whose terminal panel opens empty. The qtermwidget runtime
+          # requirement is only added when the terminal was linked.
+          if ! rpm -qpR build/*.rpm | grep -q '^qtermwidget'; then
+            echo "::error::RPM was built without the embedded terminal (qtermwidget-devel missing?)"
+            exit 1
+          fi
 
       - uses: actions/upload-artifact@v7
         with:
