@@ -50,13 +50,12 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          # Ubuntu 26.04 is the first LTS with Qt6 builds of qtermwidget and
-          # the KF6 syntax library: the full feature set, as the release deb
-          # is built. libutf8proc-dev: qtermwidget's CMake target links
-          # libutf8proc.so, but libqtermwidget6-2-dev does not pull it in.
+          # Ubuntu 26.04 is the first LTS with the KF6 syntax library: the
+          # full feature set, as the release deb is built, with the bundled
+          # qtermwidget (libutf8proc-dev for its character widths).
           - image: ubuntu:26.04
             optional: ON
-            packages: libkf6syntaxhighlighting-dev libqtermwidget6-2-dev libutf8proc-dev
+            packages: libkf6syntaxhighlighting-dev libutf8proc-dev
           # Oldest supported Qt (6.2) with both optional features off.
           - image: ubuntu:22.04
             optional: OFF
@@ -85,11 +84,6 @@ jobs:
       - name: Build
         run: cmake --build build -j$(nproc)
 
-      - name: Check the terminal was linked
-        if: matrix.optional == 'ON'
-        # CMake only warns when qtermwidget is missing, so check the binary.
-        run: ldd build/nvbeam | grep -q libqtermwidget6
-
       - name: Test
         working-directory: build
         run: ctest --output-on-failure
@@ -114,7 +108,7 @@ jobs:
             qt6-qtbase-devel \
             mesa-libGL-devel \
             kf6-syntax-highlighting-devel \
-            qtermwidget-devel
+            utf8proc-devel
 
       - name: Configure
         run: cmake -B build -DCMAKE_BUILD_TYPE=Release -DNVBEAM_TERMINAL=ON -DNVBEAM_TESTS=ON
@@ -126,6 +120,8 @@ jobs:
         working-directory: build
         run: ctest --output-on-failure
 
+  # Builds against Arch's qtermwidget instead of the bundled fork, so the
+  # NVBEAM_SYSTEM_QTERMWIDGET path for distribution packagers keeps compiling.
   build-arch:
     # Merging a PR pushes a "Merge pull request" commit to main; the PR run
     # already built and tested that code, so skip it. Direct pushes still build.
@@ -149,7 +145,7 @@ jobs:
       - uses: actions/checkout@v7
 
       - name: Configure
-        run: cmake -B build -DCMAKE_BUILD_TYPE=Release -DNVBEAM_TERMINAL=ON -DNVBEAM_TESTS=ON
+        run: cmake -B build -DCMAKE_BUILD_TYPE=Release -DNVBEAM_TERMINAL=ON -DNVBEAM_SYSTEM_QTERMWIDGET=ON -DNVBEAM_TESTS=ON
 
       - name: Build
         run: cmake --build build -j$(nproc)

@@ -6,7 +6,9 @@ set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_AUTOMOC ON)
 set(CMAKE_AUTORCC ON)  # compile .qrc resources (app icons)
 
-option(NVBEAM_TERMINAL "Build with embedded terminal (requires qtermwidget6)" ON)
+option(NVBEAM_TERMINAL "Build with embedded terminal" ON)
+option(NVBEAM_SYSTEM_QTERMWIDGET
+       "Link the system qtermwidget6 instead of building nvbeam's fork (no terminal images)" OFF)
 option(NVBEAM_SYNTAX "Color code in review diffs (requires KF6SyntaxHighlighting)" ON)
 
 include(FetchContent)
@@ -37,17 +39,23 @@ if(NVBEAM_SYNTAX)
     endif()
 endif()
 
-if(NVBEAM_TERMINAL)
+# The terminal widget. By default nvbeam builds its fork of qtermwidget, which
+# adds terminal image protocols; packagers who prefer the distribution's
+# library can link that instead and lose the images.
+if(NVBEAM_TERMINAL AND NVBEAM_SYSTEM_QTERMWIDGET)
     find_package(qtermwidget6 QUIET)
     if(NOT qtermwidget6_FOUND)
         # A warning, like the syntax library above: without qtermwidget the
         # terminal panel opens empty, which is easy to ship by accident.
         message(WARNING "qtermwidget6 not found - terminal panel disabled. "
                         "Install it (Arch: qtermwidget, Debian: qtermwidget6-dev, "
-                        "Fedora: qtermwidget-devel) or pass -DNVBEAM_TERMINAL=OFF "
+                        "Fedora: qtermwidget-devel), drop -DNVBEAM_SYSTEM_QTERMWIDGET=ON "
+                        "to build the bundled fork, or pass -DNVBEAM_TERMINAL=OFF "
                         "to silence this.")
         set(NVBEAM_TERMINAL OFF)
     endif()
+elseif(NVBEAM_TERMINAL)
+    include(cmake/BundledQTermWidget.cmake)
 endif()
 
 # The parts that are plain data handling rather than UI: config and project
@@ -196,15 +204,19 @@ set(CPACK_PACKAGE_LICENSE "MIT")
 
 # The syntax library and qtermwidget are only runtime dependencies when the
 # build actually linked them: a package built without one of them (Ubuntu
-# before 25.04 has no KF6/Qt6 build of either) must not require a package that
-# does not exist.
+# before 25.04 has no KF6 build of the syntax library) must not require a
+# package that does not exist.
 if(NVBEAM_SYNTAX)
     set(_nvbeam_deb_syntax "libkf6syntaxhighlighting6, ")
     set(_nvbeam_rpm_syntax "kf6-syntax-highlighting, ")
 endif()
-if(NVBEAM_TERMINAL)
+if(NVBEAM_TERMINAL AND NVBEAM_SYSTEM_QTERMWIDGET)
     set(_nvbeam_deb_terminal "libqtermwidget6-2, ")
     set(_nvbeam_rpm_terminal "qtermwidget, ")
+elseif(NVBEAM_TERMINAL AND UTF8PROC_FOUND)
+    # The bundled qtermwidget is static; only its libutf8proc is shared. The
+    # rpm picks that up automatically from the binary's linked libraries.
+    set(_nvbeam_deb_terminal "libutf8proc3, ")
 endif()
 
 # DEB
