@@ -704,6 +704,10 @@ QString TerminalPanel::effectiveColorScheme()
         qWarning() << "Failed to write" << outPath << "- foreground/background overrides ignored";
         return m_schemeResolved;
     }
+    // A copy of an embedded scheme (":/qtermwidget/...") keeps the resource's
+    // read-only permissions, which would make the overrides below fail.
+    QFile::setPermissions(outPath, QFile::permissions(outPath)
+                                       | QFileDevice::WriteOwner | QFileDevice::ReadOwner);
 
     // .colorscheme files are QSettings-compatible INI; rewriting just the
     // Foreground/Background groups keeps the base palette intact.
