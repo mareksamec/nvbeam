@@ -9,7 +9,7 @@ url="https://github.com/mareksamec/nvbeam"
 license=('MIT')
 depends=(
     'qt6-base'
-    'qtermwidget'
+    'libutf8proc'
     'syntax-highlighting'
     'neovim>=0.10'
     'hicolor-icon-theme'
@@ -26,14 +26,20 @@ options=('!lto')
 # build() hands the extracted source to FetchContent instead of letting it clone.
 _toml11_ver=4.2.0
 _toml11_sha256=9287971cd4a1a3992ef37e7b95a3972d1ae56410e7f8e3f300727ab1d6c79c2c
+# Vendor the qtermwidget fork nvbeam builds (cmake/BundledQTermWidget.cmake)
+# the same way. Keep _qtw_commit equal to NVBEAM_QTERMWIDGET_GIT_TAG there.
+_qtw_commit=e5546d729d05d1b125194fe25bd77519639c07ea
+_qtw_sha256=07f8a4a60990f368308a037bed14889cbf774a95611fb158d0150a8550eb3179
 
 source=(
     "${_pkgname}::git+${url}.git"
     "toml11-${_toml11_ver}.tar.gz::https://github.com/ToruNiina/toml11/archive/refs/tags/v${_toml11_ver}.tar.gz"
+    "qtermwidget-${_qtw_commit}.tar.gz::https://github.com/mareksamec/qtermwidget/archive/${_qtw_commit}.tar.gz"
 )
 sha256sums=(
     'SKIP'
     "${_toml11_sha256}"
+    "${_qtw_sha256}"
 )
 
 pkgver() {
@@ -51,12 +57,13 @@ pkgver() {
 
 build() {
     cd "${srcdir}/${_pkgname}"
-    # FETCHCONTENT_SOURCE_DIR_TOML11 makes FetchContent use the vendored
-    # toml11 checkout instead of cloning it.
+    # FETCHCONTENT_SOURCE_DIR_<NAME> makes FetchContent use the vendored
+    # toml11 and qtermwidget sources instead of cloning them.
     cmake -B build -S . \
         -DCMAKE_BUILD_TYPE=Release \
         -DCMAKE_INSTALL_PREFIX=/usr \
         -DFETCHCONTENT_SOURCE_DIR_TOML11="${srcdir}/toml11-${_toml11_ver}" \
+        -DFETCHCONTENT_SOURCE_DIR_QTERMWIDGET="${srcdir}/qtermwidget-${_qtw_commit}" \
         -DNVBEAM_TERMINAL=ON \
         -DNVBEAM_SYNTAX=ON \
         -Wno-dev

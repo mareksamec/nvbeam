@@ -18,11 +18,25 @@ set(NVBEAM_TEST_SOURCES
     tst_pathindex.cpp
     tst_theme.cpp
 )
+# The bundled qtermwidget fork embeds the files the terminal needs at runtime;
+# this checks they are reachable the way the widget looks them up.
+# The Sixel tests exercise the fork's own code, which a system qtermwidget
+# does not have.
+set(NVBEAM_QTERMWIDGET_TESTS tst_bundledterminal tst_sixeldecoder tst_sixelemulation
+    tst_sixeldisplay)
+if(NVBEAM_TERMINAL AND NOT NVBEAM_SYSTEM_QTERMWIDGET)
+    foreach(test IN LISTS NVBEAM_QTERMWIDGET_TESTS)
+        list(APPEND NVBEAM_TEST_SOURCES ${test}.cpp)
+    endforeach()
+endif()
 
 foreach(src IN LISTS NVBEAM_TEST_SOURCES)
     get_filename_component(name "${src}" NAME_WE)
     add_executable(${name} ${src})
     target_link_libraries(${name} PRIVATE nvbeam_core Qt6::Test)
+    if(name IN_LIST NVBEAM_QTERMWIDGET_TESTS)
+        target_link_libraries(${name} PRIVATE qtermwidget6)
+    endif()
     # Lets a test read files shipped in the source tree (color schemes).
     target_compile_definitions(${name} PRIVATE NVBEAM_SOURCE_DIR="${CMAKE_SOURCE_DIR}")
     add_test(NAME ${name} COMMAND ${name})

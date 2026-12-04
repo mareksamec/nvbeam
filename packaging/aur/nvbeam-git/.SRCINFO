@@ -8,7 +8,7 @@ pkgbase = nvbeam-git
 	makedepends = git
 	makedepends = cmake
 	depends = qt6-base
-	depends = qtermwidget
+	depends = libutf8proc
 	depends = syntax-highlighting
 	depends = neovim>=0.10
 	depends = hicolor-icon-theme
@@ -17,7 +17,9 @@ pkgbase = nvbeam-git
 	options = !lto
 	source = nvbeam::git+https://github.com/mareksamec/nvbeam.git
 	source = toml11-4.2.0.tar.gz::https://github.com/ToruNiina/toml11/archive/refs/tags/v4.2.0.tar.gz
+	source = qtermwidget-e5546d729d05d1b125194fe25bd77519639c07ea.tar.gz::https://github.com/mareksamec/qtermwidget/archive/e5546d729d05d1b125194fe25bd77519639c07ea.tar.gz
 	sha256sums = SKIP
 	sha256sums = 9287971cd4a1a3992ef37e7b95a3972d1ae56410e7f8e3f300727ab1d6c79c2c
+	sha256sums = 07f8a4a60990f368308a037bed14889cbf774a95611fb158d0150a8550eb3179
 
 pkgname = nvbeam-git

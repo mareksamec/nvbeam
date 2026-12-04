@@ -39,8 +39,11 @@ QString findColorSchemeFile(const QString &scheme)
     if (scheme.contains(QLatin1Char('/')))
         return QFile::exists(scheme) ? scheme : QString();
 
+    // The bundled qtermwidget embeds its own schemes (Linux, Nord, Solarized,
+    // ...) as Qt resources; a system qtermwidget installs them under /usr.
     QStringList dirs = nvbeamSchemeDirs();
-    dirs << QStringLiteral("/usr/share/qtermwidget6/color-schemes")
+    dirs << QStringLiteral(":/qtermwidget/color-schemes")
+         << QStringLiteral("/usr/share/qtermwidget6/color-schemes")
          << QStringLiteral("/usr/local/share/qtermwidget6/color-schemes")
          << QStringLiteral("/usr/share/qtermwidget5/color-schemes");
     for (const QString &dir : dirs) {

@@ -79,12 +79,13 @@ For a build in a clean chroot, as AUR users with `devtools` get it, use
 
 ## Notes
 
-- `toml11 v4.2.0` is vendored as a second `source=()` entry in `nvbeam-git`
-  and passed to CMake via `FETCHCONTENT_SOURCE_DIR_TOML11`, so `build()`
-  needs no network access.
-- `qtermwidget` is a hard runtime dependency. To build `nvbeam-git` without
-  the embedded terminal, set `-DNVBEAM_TERMINAL=OFF` in `build()` and drop
-  `qtermwidget` from `depends`.
-- `nvbeam-bin` links against the Qt6, KF6 and qtermwidget sonames of the
-  Arch system the release was built on. A soname bump in one of them (e.g.
-  `libqtermwidget6.so.3`) breaks the installed binary until the next release.
+- `toml11 v4.2.0` and nvbeam's qtermwidget fork are vendored as extra
+  `source=()` entries in `nvbeam-git` and passed to CMake via
+  `FETCHCONTENT_SOURCE_DIR_TOML11` and `FETCHCONTENT_SOURCE_DIR_QTERMWIDGET`,
+  so `build()` needs no network access. `_qtw_commit` must match
+  `NVBEAM_QTERMWIDGET_GIT_TAG` in `cmake/BundledQTermWidget.cmake`.
+- The terminal is built into the binary, so `qtermwidget` is not a
+  dependency; `libutf8proc` is, for its character widths.
+- `nvbeam-bin` links against the Qt6, KF6 and libutf8proc sonames of the
+  Arch system the release was built on. A soname bump in one of them breaks
+  the installed binary until the next release.

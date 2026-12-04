@@ -76,7 +76,7 @@
 - [x] `-c` switch for a custom config file path
 - [x] Example config file in the project root
 ### Term
-- [ ] Enable sixel support for QTermWidget (blocked: upstream has no sixel support)
+- [ ] Sixel images in the terminal: implemented in the bundled qtermwidget fork (task 022), not yet tested in the app
 - [x] Shift+Insert and Ctrl+Shift+V paste the clipboard into the terminal
 - [x] Optional PuTTY-style right-click paste
 - [x] Terminal font antialiasing and hinting options
@@ -157,7 +157,7 @@
     left-button release (`TerminalPanel::eventFilter`).
   - If fixed upstream, the event filter can be replaced with a plain connect to
     `QTermWidget::copyAvailable`.
-- No sixel image protocol support (blocks the "Enable sixel support" item above). QtermWidget issue here: [552](https://github.com/lxqt/qtermwidget/issues/552)
+- Upstream qtermwidget has no sixel image support ([issue 552](https://github.com/lxqt/qtermwidget/issues/552)); nvbeam's bundled fork adds it (task 022). A build with `-DNVBEAM_SYSTEM_QTERMWIDGET=ON` shows no images.
 - No OSC 8 hyperlink support (verified in 2.4.0: `Vt102Emulation` parses no `ESC ] 8 ; ; uri ST`
   sequence, so the URI is discarded and only the display text reaches the screen buffer). TUI
   applications that print a label with a hidden URL are therefore unclickable in nvbeam, and no

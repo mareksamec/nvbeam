@@ -78,28 +78,51 @@ Rejected:
 
 ## Change
 
-### 0. Build the fork inside nvbeam
+### 0. Build the fork inside nvbeam (done on `feat/bundled-qtermwidget`)
 
-1. `FetchContent` the fork at a pinned commit and link it statically
-   (upstream hard-codes `add_library(... SHARED ...)`, so the fork needs a
-   switch for a static build).
-2. Runtime data: qtermwidget bakes `KB_LAYOUT_DIR` and `COLORSCHEMES_DIR` in
-   at compile time as `<prefix>/share/qtermwidget6/...`, which is also where
-   a system qtermwidget installs them. Point both at nvbeam's own data dir
-   (`share/nvbeam/qtermwidget/...`) and install the keyboard layouts and
-   color schemes there, so the bundled copy never collides with a system
-   package. Keyboard layouts are required: without them keys do not work.
-3. Build dependencies of the fork: `lxqt2-build-tools` and
-   `Qt6LinguistTools` are `REQUIRED` upstream. When built as a subproject the
-   fork should not need them (translations are not used by nvbeam), so make
-   them optional there.
-4. Keep building against a system qtermwidget6 as an opt-in CMake option for
-   distribution packagers, without images.
-5. Packaging: drop the qtermwidget dev packages from `release.yml` and
-   `ci.yml`, keep the "terminal was linked" checks, and drop `qtermwidget`
-   from the rpm, deb, Arch and AUR runtime dependencies. OpenBSD gets the
-   terminal for the first time (its qtermwidget port is Qt5 only, see
-   `packaging/openbsd/README.md`).
+1. `cmake/BundledQTermWidget.cmake` downloads the fork at a pinned commit
+   (`NVBEAM_QTERMWIDGET_GIT_TAG`) and compiles `lib/*.cpp` itself into a
+   static `qtermwidget6` target. The fork's own CMakeLists.txt is not used
+   (it needs lxqt2-build-tools and Qt Linguist and builds a shared library),
+   so the fork needs no build changes and its diff stays graphics only.
+2. Keyboard layouts and the fork's color schemes are embedded as Qt
+   resources under `:/qtermwidget/`, and `KB_LAYOUT_DIR` / `COLORSCHEMES_DIR`
+   point there. No runtime files, no collision with a system qtermwidget,
+   and a build-tree binary works without installing.
+   `tests/tst_bundledterminal.cpp` checks that the widget finds them.
+3. libutf8proc is used when found, as the distribution packages build it.
+4. `-DNVBEAM_SYSTEM_QTERMWIDGET=ON` links the system qtermwidget6 instead
+   (no images). The Arch CI job builds that way so the path keeps compiling.
+5. Packaging: the release deb and rpm and the CI jobs install libutf8proc
+   instead of qtermwidget; the Arch PKGBUILD and AUR packages depend on
+   `libutf8proc` and vendor the fork tarball through
+   `FETCHCONTENT_SOURCE_DIR_QTERMWIDGET`.
+6. Not done: OpenBSD still builds with the terminal off. Whether the fork's
+   pty code builds there with OpenBSD's Qt is untested (the OpenBSD
+   workflow is manual).
+
+### Progress (fork branch `sixel`, pinned by nvbeam)
+
+Steps 1 and 2 are implemented as six fork commits on top of 2.5.0, each
+building on its own: Sixel decoder, images kept in `Screen`, drawing in
+`TerminalDisplay`, the DCS parser hook with the DA1/XTSMGRAPHICS/DECSDM
+replies, the pixel size reports, and cell backgrounds compared with the color
+scheme instead of the palette (a parent style sheet, like nvbeam's panel
+background, changed the palette and every cell was painted over the image).
+Tested headless (`tst_sixeldecoder`, `tst_sixelemulation`,
+`tst_sixeldisplay`, and decoding ImageMagick and chafa output against the
+source image) and in the app with `chafa -f sixel`.
+
+Differences from the plan below:
+- The decoder is a standalone `SixelDecoder` class with its own state
+  machine instead of Konsole's tokenizer-bound code, since qtermwidget's
+  parser is the older token based one.
+- Images are decoded to ARGB32, not indexed: transparent backgrounds
+  (P2 = 1) work, and redefining a color register does not recolor pixels
+  already painted.
+- Images are measured in logical pixels; on a HiDPI screen they show at
+  1 image pixel per logical pixel, as in Konsole.
+- Per-image limit 4096 x 4096 pixels, per-screen limit 256 MiB.
 
 ### 1. Shared image support (fork)
 
