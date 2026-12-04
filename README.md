@@ -17,6 +17,8 @@ I wanted nvim gui with native terminal + some simple way to run cli coding agent
 > - Configure coding agent commands per project to start in the side terminal e.g. `claude --continue`
 > - Easily switch Git branches with Ctrl + Shift + B.
 
+![Nvbeam with the file explorer, minimap, a CLI coding agent in the side terminal and a shell in the bottom terminal](docs/screenshot.png)
+
 ## Features
 
 - **Full Neovim integration** — ext_linegrid, ext_multigrid, ext_hlstate, ext_cmdline, ext_popupmenu, ext_tabline, ext_messages
