@@ -40,7 +40,12 @@ endif()
 if(NVBEAM_TERMINAL)
     find_package(qtermwidget6 QUIET)
     if(NOT qtermwidget6_FOUND)
-        message(STATUS "qtermwidget6 not found — terminal panel disabled")
+        # A warning, like the syntax library above: without qtermwidget the
+        # terminal panel opens empty, which is easy to ship by accident.
+        message(WARNING "qtermwidget6 not found - terminal panel disabled. "
+                        "Install it (Arch: qtermwidget, Debian: qtermwidget6-dev, "
+                        "Fedora: qtermwidget-devel) or pass -DNVBEAM_TERMINAL=OFF "
+                        "to silence this.")
         set(NVBEAM_TERMINAL OFF)
     endif()
 endif()
@@ -189,21 +194,26 @@ set(CPACK_PACKAGE_DESCRIPTION_SUMMARY "Fast native Neovim GUI client built with 
 set(CPACK_PACKAGE_CONTACT "marek@samec.me")
 set(CPACK_PACKAGE_LICENSE "MIT")
 
-# The syntax library is only a runtime dependency when the build actually
-# linked it: Ubuntu 24.04 has no KF6 build of it, so that deb is produced
-# without code coloring and must not require a package that does not exist.
+# The syntax library and qtermwidget are only runtime dependencies when the
+# build actually linked them: a package built without one of them (Ubuntu
+# before 25.04 has no KF6/Qt6 build of either) must not require a package that
+# does not exist.
 if(NVBEAM_SYNTAX)
     set(_nvbeam_deb_syntax "libkf6syntaxhighlighting6, ")
     set(_nvbeam_rpm_syntax "kf6-syntax-highlighting, ")
 endif()
+if(NVBEAM_TERMINAL)
+    set(_nvbeam_deb_terminal "libqtermwidget6-2, ")
+    set(_nvbeam_rpm_terminal "qtermwidget, ")
+endif()
 
 # DEB
 set(CPACK_DEBIAN_PACKAGE_DEPENDS
-    "libqt6core6, libqt6gui6, libqt6widgets6, ${_nvbeam_deb_syntax}neovim (>= 0.10)")
+    "libqt6core6, libqt6gui6, libqt6widgets6, ${_nvbeam_deb_syntax}${_nvbeam_deb_terminal}neovim (>= 0.10)")
 set(CPACK_DEBIAN_PACKAGE_SECTION "editors")
 
 # RPM
-set(CPACK_RPM_PACKAGE_REQUIRES "qt6-qtbase >= 6.0, ${_nvbeam_rpm_syntax}neovim >= 0.10")
+set(CPACK_RPM_PACKAGE_REQUIRES "qt6-qtbase >= 6.0, ${_nvbeam_rpm_syntax}${_nvbeam_rpm_terminal}neovim >= 0.10")
 set(CPACK_RPM_PACKAGE_LICENSE "MIT")
 
 include(CPack)

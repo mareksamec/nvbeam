@@ -51,7 +51,7 @@ makepkg -si
 
 ### Other distributions
 
-Each [GitHub release](https://github.com/mareksamec/nvbeam/releases) has a `.deb`, an `.rpm` and an Arch package. Otherwise build from source as described below.
+Each [GitHub release](https://github.com/mareksamec/nvbeam/releases) has a `.deb` (built on Ubuntu 26.04), an `.rpm` (built on the latest Fedora) and an Arch package. Otherwise build from source as described below.
 
 ## Requirements
 
@@ -93,7 +93,7 @@ sudo apt install libkf6syntaxhighlighting-dev
 ```sh
 sudo dnf install cmake gcc-c++ qt6-qtbase-devel mesa-libGL-devel
 # Optional: for embedded terminal
-sudo dnf install qtermwidget-qt6-devel
+sudo dnf install qtermwidget-devel
 # Optional: for code coloring in review diffs
 sudo dnf install kf6-syntax-highlighting-devel
 ```
