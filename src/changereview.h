@@ -1,6 +1,7 @@
 #pragma once
 
 #include "diffbody.h"
+#include "reviewdiff.h"
 
 #include <QBoxLayout>
 #include <QColor>
@@ -44,6 +45,7 @@ struct ReviewConfig {
     QString fontFamily = "Monospace";
     int fontSize = 10;         // points
     int maxLines = 20000;      // cap on the diff lines kept for one file
+    int maxFiles = 500;        // file rows built; the rest are counted only (0 = no cap)
     int fileMaxHeight = 600;   // tallest an expanded file body grows before it scrolls itself
     bool showContext = false;  // expand a file straight to the full hunks instead of
                                // the changed lines only
@@ -72,21 +74,6 @@ struct ReviewConfig {
     QColor rowBorder{"#3a3a3a"};  // hairline under that band
     QColor addedStripe{"#2a3e29"};    // background of an added line: a tint of `added`
     QColor removedStripe{"#4d3030"};  // background of a removed line: a tint of `removed`
-};
-
-/// One changed file, as parsed out of `git diff` (or listed as untracked).
-struct FileDiff {
-    QString path;          // repository-relative path, as git reports it
-    QString name;          // basename, shown first in the header row
-    QString dir;           // parent directory, shown dimmed next to the name
-    QString tag;           // "new", "deleted", "renamed", "untracked"; empty for a plain edit
-    int added = 0;
-    int removed = 0;
-    bool untracked = false;
-    bool binary = false;   // git could not diff it as text ("Binary files ... differ")
-    QString absolutePath;  // read from disk when expanded (untracked files, images)
-    QString body;          // the file's hunks; empty for an untracked file, whose
-                           // content is read from disk when it is first expanded
 };
 
 /// Colors a unified diff held in a plain-text document. A highlighter rather
@@ -243,6 +230,15 @@ private:
 /// One file's row in the review panel: a header button that expands to reveal
 /// that file's diff. Collapsed by default, the way the Claude Code review pane
 /// behaves, so a change touching twenty files is still readable at a glance.
+///
+/// A collapsed row is only its header band: the diff editor and its
+/// highlighter are built the first time the row opens, so a change set of
+/// thousands of files does not build thousands of text editors.
+///
+/// The row sets no style sheet of its own. Its widgets carry object names
+/// (fileCardHeader, fileCardName, ...) that ChangeReviewPanel styles once, from
+/// the sheet on the row container: a sheet per widget is reparsed per widget
+/// and made building many rows slow.
 class FileCard : public QWidget
 {
     Q_OBJECT
@@ -288,6 +284,8 @@ private:
     /// What the body shows: the full hunks with ⋯ on, otherwise the changes
     /// with ReviewConfig::contextLines unchanged lines around each one.
     DiffBodyText bodyText() const;
+    /// Build the diff editor and its highlighter, once, on first expand.
+    void ensureBody();
     /// Put bodyText() into the editor and size the editor to its content.
     void applyBody();
     /// Fit the editor to the wrapped text, capped at ReviewConfig::fileMaxHeight.
@@ -314,11 +312,12 @@ private:
     QToolButton *m_header = nullptr;
     QLabel *m_stats = nullptr;
     QToolButton *m_contextBtn = nullptr;
-    DiffBody *m_body = nullptr;
+    DiffBody *m_body = nullptr;        // built on first expand (ensureBody)
     ImagePreview *m_preview = nullptr;  // built on first use, images only
     bool m_oldImageAsked = false;  // the panel has been asked for this version
     DiffHighlighter *m_highlighter = nullptr;
     bool m_context = false;        // show unchanged context lines too
+    bool m_expanded = false;       // the row is open (body or preview shown)
     bool m_loaded = false;         // untracked content already read from disk
     bool m_pendingBody = false;    // new content waiting for renderPending()
     bool m_fitting = false;        // fitBody()/fitPreview() is on the stack
@@ -399,7 +398,28 @@ private:
     /// state calls the other side of the comparison ("HEAD", a branch name).
     /// Untracked files are listed only when the diff ends at the worktree,
     /// which an explicit [review] base is the one case that does not.
-    void collectDiff(const QString &base, const QString &label, bool includeUntracked);
+    /// `generation` is the m_generation the run was started under.
+    void collectDiff(const QString &base, const QString &label, bool includeUntracked,
+                     quint64 generation);
+
+    /// Parse git's output and count the untracked files on a worker thread,
+    /// then apply() the result on the UI thread. Both scale with the size of
+    /// the change set, which is what used to freeze the window.
+    void parseInBackground(const QByteArray &diff, const QByteArray &untracked,
+                           bool includeUntracked, quint64 generation);
+
+    /// True when the comparison changed (mode toggled, another directory, the
+    /// repository moved) after the run started under `generation`. Such a run
+    /// is not applied: its rows would be torn down by the very next run.
+    bool isStale(quint64 generation) const { return generation != m_generation; }
+
+    /// Release the one-run-at-a-time guard and serve a refresh that arrived
+    /// meanwhile. Ends every collect() chain, failed, stale or applied.
+    void endCollect();
+
+    /// End a run whose comparison is out of date: nothing is shown, and a
+    /// fresh run is started for the comparison now in force.
+    void dropStale();
 
     /// Answer with the branch to compare against in branch mode: [review]
     /// base_branch when set, then what the remote calls its default branch,
@@ -430,8 +450,10 @@ private:
     /// git failed).
     void showMessage(const QString &text);
 
-    /// Split `git diff` output into one FileDiff per file.
-    static QList<FileDiff> parseDiff(const QString &diff, int maxLines);
+    /// Re-add the rows to the column in m_order, followed by the "more files"
+    /// note and the stretch. Linear in the number of rows: items are taken off
+    /// the end of the layout rather than moved one by one.
+    void relayoutRows();
 
     /// Rebuild the bodies of the open rows that the viewport shows (plus a
     /// screenful of margin), and leave the rest pending until they scroll in.
@@ -447,12 +469,15 @@ private:
     QToolButton *m_modeBtn = nullptr;  // worktree/branch toggle in the toolbar
     QLabel *m_stats = nullptr;     // header summary
     QLabel *m_message = nullptr;   // shown instead of the rows when there is nothing to show
+    QLabel *m_more = nullptr;      // "N more files not shown" under the rows, past max_files
     QScrollArea *m_scroll = nullptr;
     QWidget *m_list = nullptr;     // row container inside the scroll area
     QVBoxLayout *m_listLayout = nullptr;
     QHash<QString, FileCard *> m_cards;
     QStringList m_order;           // paths currently laid out, in display order
     QSet<QString> m_expanded;      // paths the user opened, remembered across refreshes
+    UntrackedCache m_untrackedCache;  // line counts of untracked files, kept between polls
+    quint64 m_generation = 0;      // bumped whenever the comparison changes (see isStale)
     QTimer m_poll;
     QElapsedTimer m_runStarted;    // when the in-flight run began, for the watchdog
     bool m_rendering = false;      // renderVisibleRows() is on the stack

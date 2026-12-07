@@ -14,7 +14,9 @@
 #include <QFontDatabase>
 #include <QLabel>
 #include <QPlainTextEdit>
+#include <QFuture>
 #include <QProcess>
+#include <QtConcurrent/QtConcurrentRun>
 #include <memory>
 
 #ifdef NVBEAM_HAS_SYNTAX
@@ -63,10 +65,6 @@ constexpr int kGutterPadding = 6;
 /// Shortest an expanded body is ever made, so an empty or one-line diff still
 /// shows as an open row rather than a sliver.
 constexpr int kMinBodyHeight = 24;
-
-/// Bytes of an untracked file read for its preview. Past this the file is
-/// almost certainly not something to review line by line.
-constexpr qint64 kMaxUntrackedBytes = 1 << 20;
 
 /// Side of one checkerboard square drawn behind a transparent image.
 constexpr int kCheckerSize = 8;
@@ -582,24 +580,16 @@ FileCard::FileCard(const ReviewConfig &cfg, const FileDiff &file, QWidget *paren
     // The whole band lights up under the pointer, not the name button alone,
     // so the counts at its right end never sit on a different grey.
     row->setAttribute(Qt::WA_Hover, true);
-    row->setStyleSheet(QStringLiteral(
-        "QWidget#fileCardHeader { background: %1; border-bottom: 1px solid %2; }"
-        "QWidget#fileCardHeader:hover { background: %3; }")
-            .arg(m_cfg.rowHeader.name(), m_cfg.rowBorder.name(), m_cfg.hover.name()));
     auto *rowLayout = new QHBoxLayout(row);
     rowLayout->setContentsMargins(2, 1, 4, 1);
     rowLayout->setSpacing(4);
 
     m_header = new QToolButton(row);
+    m_header->setObjectName(QStringLiteral("fileCardName"));
     m_header->setToolButtonStyle(Qt::ToolButtonTextBesideIcon);
     m_header->setArrowType(Qt::RightArrow);
     m_header->setAutoRaise(true);
     m_header->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Preferred);
-    // Transparent, so the band behind it (and its hover state) shows through.
-    m_header->setStyleSheet(QStringLiteral(
-        "QToolButton { color: %1; background: transparent; border: none; padding: 1px 2px;"
-        " text-align: left; }")
-            .arg(m_cfg.file.name()));
     connect(m_header, &QToolButton::clicked, this, [this] { setExpanded(!isExpanded()); });
     rowLayout->addWidget(m_header, 1);
 
@@ -607,28 +597,46 @@ FileCard::FileCard(const ReviewConfig &cfg, const FileDiff &file, QWidget *paren
     // this brings the surrounding hunk lines back (the review pane in the
     // Claude Code client hides them the same way).
     m_contextBtn = new QToolButton(row);
+    m_contextBtn->setObjectName(QStringLiteral("fileCardContext"));
     m_contextBtn->setText(QStringLiteral("⋯"));
     m_contextBtn->setCheckable(true);
     m_contextBtn->setChecked(m_context);
     m_contextBtn->setAutoRaise(true);
     m_contextBtn->setToolTip(QStringLiteral("Show all context lines"));
-    m_contextBtn->setStyleSheet(QStringLiteral(
-        "QToolButton { color: %1; background: transparent; border: none; padding: 1px 4px; }"
-        "QToolButton:checked { color: %2; background: %3; border-radius: 3px; }")
-            .arg(m_cfg.dim.name(), m_cfg.foreground.name(), m_cfg.rowBorder.name()));
     connect(m_contextBtn, &QToolButton::toggled, this, [this](bool on) {
         m_context = on;
-        applyBody();
+        // A closed row picks the setting up when it opens.
+        if (isExpanded())
+            applyBody();
     });
     rowLayout->addWidget(m_contextBtn);
 
     m_stats = new QLabel(row);
+    m_stats->setObjectName(QStringLiteral("fileCardStats"));
     m_stats->setTextFormat(Qt::RichText);
-    m_stats->setStyleSheet(QStringLiteral("QLabel { background: transparent; padding: 1px 2px; }"));
     rowLayout->addWidget(m_stats);
     layout->addWidget(row);
 
+    // The diff editor goes between the header and this separator once the row
+    // is first opened (ensureBody). Until then the row is only its header.
+
+    // Closes the file block off, so two files in a row do not run together
+    // once both are expanded. Always the layout's last item.
+    auto *separator = new QFrame(this);
+    separator->setObjectName(QStringLiteral("fileCardSeparator"));
+    separator->setFrameShape(QFrame::NoFrame);
+    separator->setFixedHeight(1);
+    layout->addWidget(separator);
+
+    setFile(file);
+}
+
+void FileCard::ensureBody()
+{
+    if (m_body)
+        return;
     m_body = new DiffBody(m_cfg, this);
+    m_body->setObjectName(QStringLiteral("fileCardBody"));
     // No document margin: it would leave an unpainted strip between the
     // gutter and the start of a line's stripe.
     m_body->document()->setDocumentMargin(0);
@@ -640,25 +648,13 @@ FileCard::FileCard(const ReviewConfig &cfg, const FileDiff &file, QWidget *paren
     m_body->setLineWrapMode(QPlainTextEdit::WidgetWidth);
     m_body->setTextInteractionFlags(Qt::TextSelectableByMouse | Qt::TextSelectableByKeyboard);
     m_body->setFont(diffFont(m_cfg));
-    m_body->setStyleSheet(QStringLiteral(
-        "QPlainTextEdit { background: %1; color: %2; selection-background-color: %3; }")
-            .arg(m_cfg.background.name(), m_cfg.foreground.name(),
-                 m_cfg.selection.name()));
     m_body->hide();
-    layout->addWidget(m_body);
-
-    // Closes the file block off, so two files in a row do not run together
-    // once both are expanded.
-    auto *separator = new QFrame(this);
-    separator->setFrameShape(QFrame::NoFrame);
-    separator->setFixedHeight(1);
-    separator->setStyleSheet(QStringLiteral("background: %1;").arg(m_cfg.rowBorder.name()));
-    layout->addWidget(separator);
+    // Just above the separator, which stays the row's last item.
+    auto *box = static_cast<QVBoxLayout *>(layout());
+    box->insertWidget(box->count() - 1, m_body);
 
     m_highlighter = new DiffHighlighter(m_cfg, m_body->document());
-    m_highlighter->setFileName(file.path);
-
-    setFile(file);
+    m_highlighter->setFileName(m_file.path);
 }
 
 void FileCard::setFile(const FileDiff &file)
@@ -666,7 +662,7 @@ void FileCard::setFile(const FileDiff &file)
     const bool bodyChanged = file.body != m_file.body;
     const bool pathChanged = file.path != m_file.path;
     m_file = file;
-    if (pathChanged)
+    if (pathChanged && m_highlighter)
         m_highlighter->setFileName(m_file.path);
 
     QString label = m_file.name;
@@ -718,10 +714,14 @@ void FileCard::renderPending()
 
 void FileCard::setExpanded(bool expanded)
 {
-    if (expanded == isExpanded())
+    if (expanded == m_expanded)
         return;
+    m_expanded = expanded;
     m_header->setArrowType(expanded ? Qt::DownArrow : Qt::RightArrow);
-    m_body->setVisible(expanded && !showsImage());
+    if (expanded && !showsImage())
+        ensureBody();
+    if (m_body)
+        m_body->setVisible(expanded && !showsImage());
     if (m_preview)
         m_preview->setVisible(expanded && showsImage());
     // Same deferral as a refresh: expandAll() on a large diff would otherwise
@@ -733,7 +733,7 @@ void FileCard::setExpanded(bool expanded)
 
 bool FileCard::isExpanded() const
 {
-    return showsImage() && m_preview ? !m_preview->isHidden() : !m_body->isHidden();
+    return m_expanded;
 }
 
 void FileCard::resizeEvent(QResizeEvent *event)
@@ -770,10 +770,12 @@ void FileCard::applyPreview()
         connect(m_preview, &ImagePreview::layoutChanged, this, &FileCard::fitPreview);
         // The same slot the diff body occupies: one of the two is shown at a
         // time, so the row keeps its shape either way.
+        // Just above the separator, which stays the row's last item.
         auto *box = static_cast<QVBoxLayout *>(layout());
-        box->insertWidget(box->indexOf(m_body), m_preview);
+        box->insertWidget(box->count() - 1, m_preview);
     }
-    m_body->hide();
+    if (m_body)
+        m_body->hide();
     m_preview->show();
 
     // The new version is on disk, except for a deleted file, which no longer is.
@@ -834,10 +836,10 @@ void FileCard::applyBody()
         applyPreview();
         return;
     }
-    if (m_preview) {
+    ensureBody();
+    if (m_preview)
         m_preview->hide();
-        m_body->show();
-    }
+    m_body->setVisible(m_expanded);
     QElapsedTimer timer;
     timer.start();
     if (m_file.untracked && !m_loaded)
@@ -894,7 +896,7 @@ void FileCard::fitBody()
     // Sizing the body changes the panel's layout, which can resize this card
     // again while the measurement is still running. Measure once per pass and
     // apply a height only when it differs, so the two sides settle.
-    if (m_fitting)
+    if (m_fitting || !m_body)
         return;
     m_fitting = true;
     const QScopeGuard done([this] { m_fitting = false; });
@@ -1013,7 +1015,27 @@ ChangeReviewPanel::ChangeReviewPanel(const ReviewConfig &cfg, QWidget *parent)
     m_scroll->setFrameStyle(QFrame::NoFrame);
     m_scroll->setStyleSheet(QStringLiteral("QScrollArea { background: %1; border: none; }").arg(bg));
     m_list = new QWidget(m_scroll);
-    m_list->setStyleSheet(QStringLiteral("background: %1;").arg(bg));
+    // One sheet for every file row, matched by the object names FileCard gives
+    // its widgets. Set here once rather than per row: Qt parses and polishes a
+    // widget's own sheet separately, which made building many rows slow.
+    m_list->setStyleSheet(QStringLiteral(
+        "* { background: %1; }"
+        "QWidget#fileCardHeader { background: %2; border-bottom: 1px solid %3; }"
+        "QWidget#fileCardHeader:hover { background: %4; }"
+        // Transparent, so the band behind it (and its hover state) shows through.
+        "QToolButton#fileCardName { color: %5; background: transparent; border: none;"
+        " padding: 1px 2px; text-align: left; }"
+        "QToolButton#fileCardContext { color: %6; background: transparent; border: none;"
+        " padding: 1px 4px; }"
+        "QToolButton#fileCardContext:checked { color: %7; background: %3;"
+        " border-radius: 3px; }"
+        "QLabel#fileCardStats { background: transparent; padding: 1px 2px; }"
+        "QPlainTextEdit#fileCardBody { background: %1; color: %7;"
+        " selection-background-color: %8; }"
+        "QFrame#fileCardSeparator { background: %3; }")
+            .arg(bg, m_cfg.rowHeader.name(), m_cfg.rowBorder.name(), m_cfg.hover.name(),
+                 m_cfg.file.name(), m_cfg.dim.name(), m_cfg.foreground.name(),
+                 m_cfg.selection.name()));
     m_listLayout = new QVBoxLayout(m_list);
     m_listLayout->setContentsMargins(0, 0, 0, 0);
     m_listLayout->setSpacing(kRowSpacing);
@@ -1023,6 +1045,13 @@ ChangeReviewPanel::ChangeReviewPanel(const ReviewConfig &cfg, QWidget *parent)
     m_message->setStyleSheet(QStringLiteral("color: %1; padding: 8px;").arg(m_cfg.dim.name()));
     m_message->hide();
     m_listLayout->addWidget(m_message);
+
+    // Under the rows when [review] max_files left some files out.
+    m_more = new QLabel(m_list);
+    m_more->setWordWrap(true);
+    m_more->setStyleSheet(QStringLiteral("color: %1; padding: 8px;").arg(m_cfg.dim.name()));
+    m_more->hide();
+    m_listLayout->addWidget(m_more);
     m_listLayout->addStretch(1);
 
     m_scroll->setWidget(m_list);
@@ -1044,6 +1073,8 @@ void ChangeReviewPanel::setWorkingDirectory(const QString &dir)
         return;
     m_dir = dir;
     m_resolvedBranch.clear(); // another repository, another default branch
+    m_untrackedCache.clear();
+    ++m_generation;           // a run in flight belongs to the old directory
     if (isVisible())
         refresh();
 }
@@ -1067,6 +1098,9 @@ void ChangeReviewPanel::toggleMode()
     if (!m_cfg.base.isEmpty())
         return;
     m_mode = m_mode == DiffMode::Branch ? DiffMode::Unstaged : DiffMode::Branch;
+    // A run already in flight is for the other comparison: building its rows
+    // only for the next run to tear them down is what made toggling freeze.
+    ++m_generation;
     updateModeButton();
     // Straight away rather than on the next tick: the user asked for the other
     // comparison, and with refresh_ms = 0 there is no next tick at all.
@@ -1203,20 +1237,25 @@ void ChangeReviewPanel::collect()
     }
     m_running = true;
     m_runStarted.start();
+    const quint64 generation = m_generation;
 
     if (effectiveMode() != DiffMode::Branch) {
         // The worktree against HEAD (or against an explicit [review] base,
         // which is the one comparison that does not end at the worktree and so
         // has no untracked files to add).
         collectDiff(m_cfg.base, m_cfg.base.isEmpty() ? QStringLiteral("HEAD") : m_cfg.base,
-                    m_cfg.base.isEmpty());
+                    m_cfg.base.isEmpty(), generation);
         return;
     }
 
     // Branch mode needs its base before it can diff, so one collect() becomes a
     // chain of runs. m_running stays held across the whole chain: releasing it
     // between the links would let a poll start a second chain over the first.
-    resolveBaseBranch([this](bool ok, const QString &branch) {
+    resolveBaseBranch([this, generation](bool ok, const QString &branch) {
+        if (isStale(generation)) {
+            dropStale();
+            return;
+        }
         if (!ok) {
             failCollect(QStringLiteral("No base branch"),
                         QStringLiteral("No main or master branch to compare against. "
@@ -1224,7 +1263,11 @@ void ChangeReviewPanel::collect()
             return;
         }
         runGit({QStringLiteral("merge-base"), branch, QStringLiteral("HEAD")},
-               [this, branch](bool found, const QString &output) {
+               [this, branch, generation](bool found, const QString &output) {
+            if (isStale(generation)) {
+                dropStale();
+                return;
+            }
             const QString mergeBase = output.trimmed();
             if (!found || mergeBase.isEmpty()) {
                 // Unrelated histories, or a shallow clone whose depth does not
@@ -1236,13 +1279,13 @@ void ChangeReviewPanel::collect()
             }
             // Against the worktree rather than HEAD, so uncommitted work stays
             // visible when the mode is switched.
-            collectDiff(mergeBase, branch, true);
+            collectDiff(mergeBase, branch, true, generation);
         });
     });
 }
 
 void ChangeReviewPanel::collectDiff(const QString &base, const QString &label,
-                                    bool includeUntracked)
+                                    bool includeUntracked, quint64 generation)
 {
     m_compareLabel = label;
     // What `git show <base>:<path>` in fetchOldImage() asks for. Empty means
@@ -1254,20 +1297,21 @@ void ChangeReviewPanel::collectDiff(const QString &base, const QString &label,
 
     auto timer = std::make_shared<QElapsedTimer>();
     timer->start();
-    runGit(args, [this, includeUntracked, timer](bool ok, const QString &output) {
-        qCDebug(nbReview, "git diff: %lld ms, %lld chars", timer->restart(),
-                qint64(output.size()));
-        auto finish = [this] {
-            m_running = false;
-            if (m_rerun) {
-                m_rerun = false;
-                collect();
-            }
-        };
+    // Raw bytes: decoding a large diff is part of the work that goes to the
+    // worker thread.
+    runGitRaw(args, [this, includeUntracked, generation, timer](bool ok,
+                                                                const QByteArray &diff) {
+        qCDebug(nbReview, "git diff: %lld ms, %lld bytes", timer->restart(),
+                qint64(diff.size()));
+        if (isStale(generation)) {
+            dropStale();
+            return;
+        }
         if (!ok) {
             // Only git's first line: outside a repository it answers with its
             // whole `git diff` usage text, which is not what to show a reader.
-            const QString first = output.section(QLatin1Char('\n'), 0, 0).trimmed();
+            const QString first =
+                QString::fromUtf8(diff).section(QLatin1Char('\n'), 0, 0).trimmed();
             const bool noRepo = first.contains(QLatin1String("not a git repository"),
                                                Qt::CaseInsensitive);
             // apply() writes its own summary for an empty list, so the failure
@@ -1277,59 +1321,104 @@ void ChangeReviewPanel::collectDiff(const QString &base, const QString &label,
                                     : QStringLiteral("git error"));
             showMessage(noRepo ? QStringLiteral("%1 is not a git repository.").arg(m_dir)
                                : (first.isEmpty() ? QStringLiteral("git failed.") : first));
-            finish();
+            endCollect();
             return;
         }
-        QList<FileDiff> files = parseDiff(output, m_cfg.maxLines);
-        qCDebug(nbReview, "parseDiff: %lld ms, %lld files", timer->restart(),
-                qint64(files.size()));
-        // An image row reads the working copy from disk, so every file needs
-        // its absolute path, not only the untracked ones.
-        for (FileDiff &file : files)
-            file.absolutePath = QDir(m_dir).absoluteFilePath(file.path);
         // Untracked files never show up in `git diff`, so they are listed
         // separately. Only meaningful when the comparison ends at the
         // worktree, which an explicit [review] base is the one case that does
         // not: that one compares two revisions.
         if (!includeUntracked) {
-            apply(files);
-            qCDebug(nbReview, "apply: %lld ms", timer->restart());
-            finish();
+            parseInBackground(diff, QByteArray(), false, generation);
             return;
         }
-        runGit({QStringLiteral("ls-files"), QStringLiteral("--others"),
-                QStringLiteral("--exclude-standard")},
-               [this, files, finish, timer](bool listed, const QString &untracked) mutable {
+        runGitRaw({QStringLiteral("ls-files"), QStringLiteral("--others"),
+                   QStringLiteral("--exclude-standard")},
+                  [this, diff, generation, timer](bool listed, const QByteArray &untracked) {
             qCDebug(nbReview, "git ls-files: %lld ms", timer->restart());
-            if (listed) {
-                const QStringList names =
-                    untracked.split(QLatin1Char('\n'), Qt::SkipEmptyParts);
-                for (const QString &name : names) {
-                    FileDiff file;
-                    file.path = name;
-                    file.name = QFileInfo(name).fileName();
-                    file.dir = QFileInfo(name).path();
-                    if (file.dir == QLatin1String("."))
-                        file.dir.clear();
-                    file.tag = QStringLiteral("untracked");
-                    file.untracked = true;
-                    file.absolutePath = QDir(m_dir).absoluteFilePath(name);
-                    // Counted without reading the file: its size in lines is
-                    // what an "added" count would be anyway.
-                    QFile handle(file.absolutePath);
-                    if (handle.open(QIODevice::ReadOnly) && handle.size() <= kMaxUntrackedBytes)
-                        file.added = QString::fromUtf8(handle.readAll())
-                                         .count(QLatin1Char('\n'));
-                    files << file;
-                }
-                qCDebug(nbReview, "untracked: %lld files counted in %lld ms",
-                        qint64(names.size()), timer->restart());
+            if (isStale(generation)) {
+                dropStale();
+                return;
             }
-            apply(files);
-            qCDebug(nbReview, "apply: %lld ms", timer->restart());
-            finish();
+            // A failed listing still shows the diff, as it always has.
+            parseInBackground(diff, listed ? untracked : QByteArray(), listed, generation);
         });
     });
+}
+
+namespace {
+
+/// What the worker thread hands back to the UI thread.
+struct ParsedChanges {
+    QList<FileDiff> files;
+    UntrackedCache cache;      // the untracked counts, updated by this run
+    bool untrackedListed = false;
+    qint64 parseMs = 0;
+    qint64 untrackedMs = 0;
+};
+
+} // namespace
+
+void ChangeReviewPanel::parseInBackground(const QByteArray &diff, const QByteArray &untracked,
+                                          bool includeUntracked, quint64 generation)
+{
+    // Everything the worker needs is copied in: it must not touch the panel,
+    // which lives on the UI thread. The cache travels by value (Qt containers
+    // share their data until written) and comes back with the result.
+    const QString dir = m_dir;
+    const int maxLines = m_cfg.maxLines;
+    const UntrackedCache cache = m_untrackedCache;
+
+    QtConcurrent::run([dir, maxLines, diff, untracked, includeUntracked, cache]() {
+        ParsedChanges result;
+        QElapsedTimer timer;
+        timer.start();
+        result.files = parseDiff(diff, maxLines);
+        // An image row reads the working copy from disk, so every file needs
+        // its absolute path, not only the untracked ones.
+        const QDir root(dir);
+        for (FileDiff &file : result.files)
+            file.absolutePath = root.absoluteFilePath(file.path);
+        result.parseMs = timer.restart();
+        if (includeUntracked) {
+            result.cache = cache;
+            result.files += listUntracked(dir, untracked, kMaxUntrackedBytes, &result.cache);
+            result.untrackedListed = true;
+            result.untrackedMs = timer.elapsed();
+        }
+        return result;
+    }).then(this, [this, generation](const ParsedChanges &result) {
+        // Runs on the UI thread; skipped altogether if the panel is gone.
+        qCDebug(nbReview, "parse %lld ms, untracked %lld ms (worker), %lld files",
+                result.parseMs, result.untrackedMs, qint64(result.files.size()));
+        if (isStale(generation)) {
+            dropStale();
+            return;
+        }
+        if (result.untrackedListed)
+            m_untrackedCache = result.cache;
+        apply(result.files);
+        endCollect();
+    });
+}
+
+void ChangeReviewPanel::endCollect()
+{
+    m_running = false;
+    if (m_rerun) {
+        m_rerun = false;
+        collect();
+    }
+}
+
+void ChangeReviewPanel::dropStale()
+{
+    qCDebug(nbReview, "dropping a run for a comparison no longer in force");
+    // The refresh that changed the comparison usually queued a rerun already;
+    // a hidden panel has no use for one.
+    if (isVisible())
+        m_rerun = true;
+    endCollect();
 }
 
 void ChangeReviewPanel::resolveBaseBranch(std::function<void(bool, const QString &)> done)
@@ -1398,37 +1487,55 @@ void ChangeReviewPanel::failCollect(const QString &stats, const QString &message
     apply({});
     m_stats->setText(stats);
     showMessage(message);
-    m_running = false;
-    if (m_rerun) {
-        m_rerun = false;
-        collect();
-    }
+    endCollect();
 }
 
 void ChangeReviewPanel::apply(const QList<FileDiff> &files)
 {
+    QElapsedTimer timer;
+    timer.start();
+
+    // The summary covers every file; only the first max_files get a row.
     int added = 0;
     int removed = 0;
-    QStringList order;
     for (const FileDiff &file : files) {
-        order << file.path;
         added += file.added;
         removed += file.removed;
     }
+    const qsizetype shown = m_cfg.maxFiles > 0 ? qMin(files.size(), qsizetype(m_cfg.maxFiles))
+                                               : files.size();
+    QStringList order;
+    order.reserve(shown);
+    QSet<QString> wanted;
+    wanted.reserve(shown);
+    for (qsizetype i = 0; i < shown; ++i) {
+        order << files.at(i).path;
+        wanted.insert(files.at(i).path);
+    }
 
-    // Drop rows for files that are no longer changed.
+    // Many rows can come and go at once (a mode toggle, a new tree of files),
+    // so the column is repainted once at the end instead of per row.
+    m_list->setUpdatesEnabled(false);
+    const QScopeGuard repaint([this] { m_list->setUpdatesEnabled(true); });
+
+    // Drop rows for files that are no longer changed (or no longer fit under
+    // max_files). Hidden first, so a row waiting for deleteLater() does not
+    // linger on screen at its old place.
     for (auto it = m_cards.begin(); it != m_cards.end();) {
-        if (order.contains(it.key())) {
+        if (wanted.contains(it.key())) {
             ++it;
             continue;
         }
+        it.value()->hide();
         it.value()->deleteLater();
         it = m_cards.erase(it);
     }
+    const qint64 dropMs = timer.restart();
 
     // Create or update the rest. An unchanged file's row is left untouched, so
     // a selection the user is reading inside it survives the refresh.
-    for (const FileDiff &file : files) {
+    for (qsizetype i = 0; i < shown; ++i) {
+        const FileDiff &file = files.at(i);
         FileCard *card = m_cards.value(file.path);
         if (card) {
             card->setFile(file);
@@ -1448,14 +1555,27 @@ void ChangeReviewPanel::apply(const QList<FileDiff> &files)
         if (m_expanded.contains(file.path)) // reopened where the user had it open
             card->setExpanded(true);
     }
+    const qint64 createMs = timer.restart();
 
     // Re-lay the column only when the order actually changed: moving widgets
     // on every poll would fight with scrolling.
     if (order != m_order) {
         m_order = order;
-        for (int i = 0; i < order.size(); ++i)
-            m_listLayout->insertWidget(i + 1, m_cards.value(order.at(i))); // after m_message
+        relayoutRows();
     }
+    const qsizetype hidden = files.size() - shown;
+    if (hidden > 0) {
+        m_more->setText(QStringLiteral("%1 more file%2 not shown ([review] max_files = %3).")
+                            .arg(hidden)
+                            .arg(hidden == 1 ? QString() : QStringLiteral("s"))
+                            .arg(m_cfg.maxFiles));
+        m_more->show();
+    } else {
+        m_more->hide();
+    }
+    qCDebug(nbReview, "apply: %lld files, %lld rows; drop %lld ms, create %lld ms, "
+                      "layout %lld ms",
+            qint64(files.size()), qint64(shown), dropMs, createMs, timer.elapsed());
 
     // Now, and once more after the layout has placed the rows: a row created
     // by this very refresh still has no geometry to test against the viewport.
@@ -1479,6 +1599,23 @@ void ChangeReviewPanel::apply(const QList<FileDiff> &files)
                          .arg(added)
                          .arg(m_cfg.removed.name())
                          .arg(removed));
+}
+
+void ChangeReviewPanel::relayoutRows()
+{
+    // Everything after m_message comes off the end of the layout, which is
+    // cheap, and goes back in the new order. Taking an item deletes only its
+    // QWidgetItem, never the widget; the stretch is recreated at the end.
+    // Moving each row with insertWidget() instead searches the whole layout
+    // per row, which is quadratic in the number of files.
+    while (m_listLayout->count() > 1)
+        delete m_listLayout->takeAt(m_listLayout->count() - 1);
+    for (const QString &path : std::as_const(m_order)) {
+        if (FileCard *card = m_cards.value(path))
+            m_listLayout->addWidget(card);
+    }
+    m_listLayout->addWidget(m_more);
+    m_listLayout->addStretch(1);
 }
 
 void ChangeReviewPanel::renderVisibleRows()
@@ -1514,96 +1651,4 @@ void ChangeReviewPanel::showMessage(const QString &text)
 {
     m_message->setText(text);
     m_message->show();
-}
-
-QList<FileDiff> ChangeReviewPanel::parseDiff(const QString &diff, int maxLines)
-{
-    QList<FileDiff> files;
-    if (diff.isEmpty())
-        return files;
-
-    FileDiff current;
-    bool inFile = false;
-    QStringList body;
-    int kept = 0;
-    bool truncated = false;
-
-    auto flush = [&]() {
-        if (!inFile)
-            return;
-        current.body = body.join(QLatin1Char('\n'));
-        files << current;
-        current = FileDiff{};
-        body.clear();
-        kept = 0;
-        truncated = false;
-    };
-
-    const QStringList lines = diff.split(QLatin1Char('\n'));
-    for (const QString &line : lines) {
-        if (line.startsWith(QLatin1String("diff --git "))) {
-            flush();
-            inFile = true;
-            // "diff --git a/<old> b/<new>": the b-side is the current path, and
-            // is what a rename should be filed under. A path containing " b/"
-            // is rare enough to accept the ambiguity.
-            const int bIndex = line.indexOf(QLatin1String(" b/"));
-            current.path = bIndex >= 0 ? line.mid(bIndex + 3) : line.mid(11);
-            current.name = QFileInfo(current.path).fileName();
-            current.dir = QFileInfo(current.path).path();
-            if (current.dir == QLatin1String("."))
-                current.dir.clear();
-            continue;
-        }
-        if (!inFile)
-            continue;
-        // Header lines carry the file's status but say nothing a reader needs
-        // inside the body, where the row's own header already names the file.
-        if (line.startsWith(QLatin1String("new file"))) {
-            current.tag = QStringLiteral("new");
-            continue;
-        }
-        if (line.startsWith(QLatin1String("deleted file"))) {
-            current.tag = QStringLiteral("deleted");
-            continue;
-        }
-        if (line.startsWith(QLatin1String("rename "))) {
-            current.tag = QStringLiteral("renamed");
-            continue;
-        }
-        // git's own marker for a file it did not diff as text. Kept as a flag
-        // rather than as body text: a row that can show the image has no use
-        // for the sentence, and one that cannot puts it back below.
-        if (line.startsWith(QLatin1String("Binary files "))
-            || line.startsWith(QLatin1String("GIT binary patch"))) {
-            current.binary = true;
-            body << line;
-            ++kept;
-            continue;
-        }
-        if (line.startsWith(QLatin1String("index ")) || line.startsWith(QLatin1String("--- "))
-            || line.startsWith(QLatin1String("+++ ")) || line.startsWith(QLatin1String("old mode"))
-            || line.startsWith(QLatin1String("new mode"))
-            || line.startsWith(QLatin1String("similarity "))
-            || line.startsWith(QLatin1String("copy ")))
-            continue;
-
-        if (line.startsWith(QLatin1Char('+')))
-            ++current.added;
-        else if (line.startsWith(QLatin1Char('-')))
-            ++current.removed;
-
-        if (maxLines > 0 && kept >= maxLines) {
-            if (!truncated) {
-                truncated = true;
-                body << QStringLiteral("... truncated at %1 lines ([review] max_lines)")
-                            .arg(maxLines);
-            }
-            continue;
-        }
-        body << line;
-        ++kept;
-    }
-    flush();
-    return files;
 }

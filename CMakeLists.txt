@@ -18,7 +18,7 @@ FetchContent_Declare(
 )
 FetchContent_MakeAvailable(toml11)
 
-find_package(Qt6 REQUIRED COMPONENTS Core Gui Widgets)
+find_package(Qt6 REQUIRED COMPONENTS Core Gui Widgets Concurrent)
 
 # Code coloring inside the change review panel's diffs. Optional: without it
 # the panel still colors added/removed/hunk lines itself.
@@ -62,6 +62,7 @@ add_library(nvbeam_core STATIC
     src/colorscheme.cpp
     src/documentlines.cpp
     src/diffbody.cpp
+    src/reviewdiff.cpp
     src/pathinput.cpp
     src/pathindex.cpp
     src/theme.cpp
@@ -93,9 +94,12 @@ add_executable(nvbeam
     src/imagerenderer.cpp
 )
 
+# Concurrent: the review panel parses large diffs and counts untracked files
+# on a worker thread, so a big change set does not stall the UI.
 target_link_libraries(nvbeam PRIVATE
     nvbeam_core
     Qt6::Widgets
+    Qt6::Concurrent
 )
 
 # --version reads the same version the packages carry, so a binary can be told
@@ -209,7 +213,7 @@ endif()
 
 # DEB
 set(CPACK_DEBIAN_PACKAGE_DEPENDS
-    "libqt6core6, libqt6gui6, libqt6widgets6, ${_nvbeam_deb_syntax}${_nvbeam_deb_terminal}neovim (>= 0.10)")
+    "libqt6core6, libqt6gui6, libqt6widgets6, libqt6concurrent6, ${_nvbeam_deb_syntax}${_nvbeam_deb_terminal}neovim (>= 0.10)")
 set(CPACK_DEBIAN_PACKAGE_SECTION "editors")
 
 # RPM

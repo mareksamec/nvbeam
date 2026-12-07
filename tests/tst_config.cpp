@@ -28,6 +28,7 @@ private slots:
     void unknownHintingKeepsTheDefault();
     void invalidReviewModeFallsBackToUnstaged();
     void reviewContextLines();
+    void reviewMaxFiles();
     void switcherPathLimits();
     void themeSuppliesTheUnsetColors();
     void unknownThemeFallsBackToDark();
@@ -307,6 +308,28 @@ void TestConfig::unknownThemeFallsBackToDark()
     QCOMPARE(cfg.uiTheme, QStringLiteral("dark"));
     QCOMPARE(cfg.terminalColorScheme, QStringLiteral("Neoblue"));
     QVERIFY(hasIssue(issues, QStringLiteral("[ui] theme: unknown theme \"solarized\"")));
+}
+
+void TestConfig::reviewMaxFiles()
+{
+    // Default: enough rows for any change worth reading file by file.
+    QCOMPARE(Config().reviewMaxFiles, 500);
+
+    QList<ConfigIssue> issues;
+    Config cfg = Config::load(writeConfig("[review]\nmax_files = 50\n"), &issues);
+    QCOMPARE(cfg.reviewMaxFiles, 50);
+    QVERIFY(!hasIssue(issues, QStringLiteral("max_files")));
+
+    // 0 lifts the cap and is not a mistake.
+    issues.clear();
+    cfg = Config::load(writeConfig("[review]\nmax_files = 0\n"), &issues);
+    QCOMPARE(cfg.reviewMaxFiles, 0);
+    QVERIFY(!hasIssue(issues, QStringLiteral("max_files")));
+
+    issues.clear();
+    cfg = Config::load(writeConfig("[review]\nmax_files = -3\n"), &issues);
+    QCOMPARE(cfg.reviewMaxFiles, 0);
+    QVERIFY(hasIssue(issues, QStringLiteral("[review] max_files")));
 }
 
 void TestConfig::outOfRangeNumbersAreClamped()

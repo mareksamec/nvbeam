@@ -178,7 +178,7 @@ const KnownSection kKnownSections[] = {
                   "refresh_prompt_on_git_change"}},
     {"side_terminal", {"width", "font", "font_size"}},
     {"review", {"width", "refresh_ms", "timeout_ms", "base", "mode", "base_branch", "font",
-                "font_size", "max_lines", "file_max_height", "show_context", "context_lines", "syntax", "file_color", "image_preview",
+                "font_size", "max_lines", "max_files", "file_max_height", "show_context", "context_lines", "syntax", "file_color", "image_preview",
                 "image_max_bytes"}},
     {"ui", {"ext_popupmenu", "ext_tabline", "ext_messages", "bufferline", "statusline",
             "git_status", "gitsigns_branch", "theme", "accent_color", "statusline_divider",
@@ -509,6 +509,14 @@ Config Config::load(const QString &customPath, QList<ConfigIssue> *issues)
             readInt(*review, "review", "font_size", cfg.reviewFontSize, issues);
             if (readInt(*review, "review", "max_lines", cfg.reviewMaxLines, issues))
                 cfg.reviewMaxLines = qMax(0, cfg.reviewMaxLines);
+            // A cap on the rows built, not on what is counted: the summary still
+            // covers every file. 0 lifts the cap.
+            if (readInt(*review, "review", "max_files", cfg.reviewMaxFiles, issues)
+                && cfg.reviewMaxFiles < 0) {
+                report(issues, ConfigIssue::Warning,
+                       QStringLiteral("[review] max_files: expected 0 or more (using 0)"));
+                cfg.reviewMaxFiles = 0;
+            }
             if (readInt(*review, "review", "file_max_height", cfg.reviewFileMaxHeight, issues))
                 cfg.reviewFileMaxHeight = qMax(24, cfg.reviewFileMaxHeight);
             readBool(*review, "review", "show_context", cfg.reviewShowContext, issues);

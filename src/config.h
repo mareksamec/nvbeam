@@ -93,6 +93,7 @@ struct Config {
     QString reviewFont;                   // empty = use terminal font
     int reviewFontSize = 0;               // 0 = use terminal font size
     int reviewMaxLines = 20000;           // cap on the diff lines kept per file
+    int reviewMaxFiles = 500;             // rows the panel builds; the rest are counted only (0 = no cap)
     int reviewFileMaxHeight = 600;        // tallest an expanded file grows before it scrolls itself
     bool reviewShowContext = false;       // expand a file to the full hunks instead of the
                                           // changed lines only
