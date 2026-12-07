@@ -21,7 +21,7 @@ SITES.toml11 =	https://github.com/ToruNiina/toml11/archive/refs/tags/
 
 # Run `make port-lib-depends-check` after the first build and paste the
 # suggested WANTLIB here.
-WANTLIB +=	Qt6Core Qt6Gui Qt6Widgets c m ${COMPILER_LIBCXX}
+WANTLIB +=	Qt6Concurrent Qt6Core Qt6Gui Qt6Widgets c m ${COMPILER_LIBCXX}
 
 MODULES =	devel/cmake
 

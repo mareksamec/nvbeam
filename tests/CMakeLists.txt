@@ -14,6 +14,7 @@ set(NVBEAM_TEST_SOURCES
     tst_terminalkeys.cpp
     tst_documentlines.cpp
     tst_diffbody.cpp
+    tst_reviewdiff.cpp
     tst_pathinput.cpp
     tst_pathindex.cpp
     tst_theme.cpp

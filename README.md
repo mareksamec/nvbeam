@@ -244,6 +244,7 @@ Nvbeam reads its config from `~/.config/nvbeam/nvbeam.toml`, or from the path gi
 # font = ""  # review font (empty = use the side terminal font)
 # font_size = 0  # review font size (0 = use the side terminal font size)
 # max_lines = 20000  # cap on the diff lines kept per file
+# max_files = 500  # file rows the panel builds; the rest are counted in the summary only (0 = no cap)
 # file_max_height = 600  # tallest an expanded file grows before it scrolls itself, in pixels
 # show_context = false  # expand a file to the full hunks instead of the changed lines only
 # context_lines = 2  # unchanged lines shown around each change (0-3, 0 = changed lines only)

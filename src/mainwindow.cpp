@@ -338,6 +338,7 @@ MainWindow::MainWindow(const Config &cfg, const QStringList &nvimArgs, QWidget *
     reviewCfg.fontFamily = !cfg.reviewFont.isEmpty() ? cfg.reviewFont : sideCfg.fontFamily;
     reviewCfg.fontSize = cfg.reviewFontSize > 0 ? cfg.reviewFontSize : sideCfg.fontSize;
     reviewCfg.maxLines = cfg.reviewMaxLines;
+    reviewCfg.maxFiles = cfg.reviewMaxFiles;
     reviewCfg.fileMaxHeight = cfg.reviewFileMaxHeight;
     reviewCfg.showContext = cfg.reviewShowContext;
     reviewCfg.contextLines = cfg.reviewContextLines;
