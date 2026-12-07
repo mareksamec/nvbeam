@@ -28,8 +28,8 @@ _toml11_ver=4.2.0
 _toml11_sha256=9287971cd4a1a3992ef37e7b95a3972d1ae56410e7f8e3f300727ab1d6c79c2c
 # Vendor the qtermwidget fork nvbeam builds (cmake/BundledQTermWidget.cmake)
 # the same way. Keep _qtw_commit equal to NVBEAM_QTERMWIDGET_GIT_TAG there.
-_qtw_commit=e5546d729d05d1b125194fe25bd77519639c07ea
-_qtw_sha256=07f8a4a60990f368308a037bed14889cbf774a95611fb158d0150a8550eb3179
+_qtw_commit=90173d967257b3468e44cf452ce67bf705225e65
+_qtw_sha256=096fe86729824605ff05f78702379a94dec206bc4c01ad0743780bd17e602d00
 
 source=(
     "${_pkgname}::git+${url}.git"

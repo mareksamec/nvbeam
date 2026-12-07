@@ -24,7 +24,7 @@ set(NVBEAM_TEST_SOURCES
 # The Sixel tests exercise the fork's own code, which a system qtermwidget
 # does not have.
 set(NVBEAM_QTERMWIDGET_TESTS tst_bundledterminal tst_sixeldecoder tst_sixelemulation
-    tst_sixeldisplay)
+    tst_sixeldisplay tst_sixelscaled)
 if(NVBEAM_TERMINAL AND NOT NVBEAM_SYSTEM_QTERMWIDGET)
     foreach(test IN LISTS NVBEAM_QTERMWIDGET_TESTS)
         list(APPEND NVBEAM_TEST_SOURCES ${test}.cpp)

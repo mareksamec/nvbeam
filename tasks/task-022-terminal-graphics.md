@@ -103,15 +103,18 @@ Rejected:
 
 ### Progress (fork branch `sixel`, pinned by nvbeam)
 
-Steps 1 and 2 are implemented as six fork commits on top of 2.5.0, each
+Steps 1 and 2 are implemented as seven fork commits on top of 2.5.0, each
 building on its own: Sixel decoder, images kept in `Screen`, drawing in
 `TerminalDisplay`, the DCS parser hook with the DA1/XTSMGRAPHICS/DECSDM
-replies, the pixel size reports, and cell backgrounds compared with the color
+replies, the pixel size reports, cell backgrounds compared with the color
 scheme instead of the palette (a parent style sheet, like nvbeam's panel
-background, changed the palette and every cell was painted over the image).
+background, changed the palette and every cell was painted over the image),
+and cell sizes in device pixels (on a scaled monitor programs were told the
+logical cell size, rendered too few pixels, and Qt stretched the image).
 Tested headless (`tst_sixeldecoder`, `tst_sixelemulation`,
-`tst_sixeldisplay`, and decoding ImageMagick and chafa output against the
-source image) and in the app with `chafa -f sixel`.
+`tst_sixeldisplay`, `tst_sixelscaled`, and decoding ImageMagick and chafa
+output against the source image) and in the app with `chafa -f sixel`, on
+scale 1.0 and 1.7 monitors.
 
 Differences from the plan below:
 - The decoder is a standalone `SixelDecoder` class with its own state
