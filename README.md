@@ -24,7 +24,7 @@ I wanted nvim gui with native terminal + some simple way to run cli coding agent
 - **Full Neovim integration** — ext_linegrid, ext_multigrid, ext_hlstate, ext_cmdline, ext_popupmenu, ext_tabline, ext_messages
 - **Native statusline** — mode indicator, file, git branch, diagnostics, position
 - **Git branch switcher** – VSCode-style branch picker under the statusline: click the git segment (or Ctrl+Shift+B) to switch branches or create a new one
-- **Embedded terminal** — QTermWidget-based, with splits and nvim cwd following (Ctrl+\` to toggle), resizable via a draggable divider
+- **Embedded terminal** — QTermWidget-based, with splits and nvim cwd following (Ctrl+\` to toggle), resizable via a draggable divider. Shows Sixel images (chafa, img2sixel, yazi, ...)
 - **Change review** — panel next to the side terminal listing each changed file, expandable to its colored, selectable diff (Ctrl+Shift+R), refreshing itself while an agent writes
 - **Minimap** — zoomed-out buffer view with syntax highlighting, viewport indicator, click-to-scroll
 - **Configurable fonts** — family, size, hinting, antialiasing
@@ -61,7 +61,7 @@ Each [GitHub release](https://github.com/mareksamec/nvbeam/releases) has a `.deb
 - Qt 6.x (Core, Gui, Widgets)
 - CMake 3.20+
 - C++20 compiler
-- qtermwidget6 (optional, for embedded terminal)
+- libutf8proc (optional, for accurate character widths in the embedded terminal)
 - KF6SyntaxHighlighting (optional, for code coloring in the review panel's diffs)
 
 ## Build
@@ -73,19 +73,21 @@ cmake -B build -DCMAKE_BUILD_TYPE=Release
 cmake --build build -j$(nproc)
 ```
 
-To enable the embedded terminal (requires qtermwidget6 installed):
+The embedded terminal is nvbeam's fork of [qtermwidget](https://github.com/mareksamec/qtermwidget), which CMake downloads and builds into the binary; nothing has to be installed for it. The fork adds terminal image protocols (in progress). To link the distribution's qtermwidget6 instead, without images:
 
 ```sh
-cmake -B build -DCMAKE_BUILD_TYPE=Release -DNVBEAM_TERMINAL=ON
+cmake -B build -DCMAKE_BUILD_TYPE=Release -DNVBEAM_SYSTEM_QTERMWIDGET=ON
 cmake --build build -j$(nproc)
 ```
+
+`-DNVBEAM_TERMINAL=OFF` builds without a terminal.
 
 ### Dependencies (Debian/Ubuntu)
 
 ```sh
 sudo apt install cmake g++ qt6-base-dev libgl1-mesa-dev
-# Optional: for embedded terminal
-sudo apt install qtermwidget6-dev
+# Optional: character widths in the embedded terminal
+sudo apt install libutf8proc-dev
 # Optional: for code coloring in review diffs
 sudo apt install libkf6syntaxhighlighting-dev
 ```
@@ -94,8 +96,8 @@ sudo apt install libkf6syntaxhighlighting-dev
 
 ```sh
 sudo dnf install cmake gcc-c++ qt6-qtbase-devel mesa-libGL-devel
-# Optional: for embedded terminal
-sudo dnf install qtermwidget-devel
+# Optional: character widths in the embedded terminal
+sudo dnf install utf8proc-devel
 # Optional: for code coloring in review diffs
 sudo dnf install kf6-syntax-highlighting-devel
 ```
@@ -104,8 +106,8 @@ sudo dnf install kf6-syntax-highlighting-devel
 
 ```sh
 sudo pacman -S cmake qt6-base
-# Optional: for embedded terminal
-sudo pacman -S qtermwidget
+# Optional: character widths in the embedded terminal
+sudo pacman -S libutf8proc
 # Optional: for code coloring in review diffs
 sudo pacman -S syntax-highlighting
 ```
@@ -321,7 +323,7 @@ Run `nvbeam -k` (optionally with `-c <path>`) to validate the config without sta
 - `height` — Terminal panel startup height in pixels (default: `300`)
 - `font` — Terminal font family; empty uses the global font (default: `""`)
 - `font_size` — Terminal font size in points; `0` uses the global font size (default: `0`)
-- `color_scheme` — Color scheme name (default: the `[ui] theme`'s, `"Neoblue"` for `dark`, nvbeam's own dark blue scheme; `"OneDark"` — based on onedark.nvim with a slightly darker background than the editor — `"Dracula"`, and the light `"CatppuccinLatte"` and `"VimPaper"` also ship with nvbeam). Any scheme installed with qtermwidget works too (`Linux`, `Nord`, `Solarized`, ...), as does a full path to a `.colorscheme` file
+- `color_scheme` — Color scheme name (default: the `[ui] theme`'s, `"Neoblue"` for `dark`, nvbeam's own dark blue scheme; `"OneDark"` — based on onedark.nvim with a slightly darker background than the editor — `"Dracula"`, and the light `"CatppuccinLatte"` and `"VimPaper"` also ship with nvbeam). qtermwidget's own schemes work too (`Linux`, `Nord`, `Solarized`, ...), as does a full path to a `.colorscheme` file
 - `foreground` — Override the scheme's text color, e.g. `"#f8f8f2"`; empty keeps the scheme's color (default: `""`)
 - `background` — Override the scheme's background color; empty keeps the scheme's color (default: `""`)
 - `shell` — Shell program to launch; empty uses the system default (default: `""`)

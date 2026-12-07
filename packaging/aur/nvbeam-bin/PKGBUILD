@@ -15,7 +15,7 @@ url="https://github.com/mareksamec/nvbeam"
 license=('MIT')
 depends=(
     'qt6-base'
-    'qtermwidget'
+    'libutf8proc'
     'syntax-highlighting'
     'neovim>=0.10'
     'hicolor-icon-theme'

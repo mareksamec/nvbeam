@@ -704,6 +704,10 @@ QString TerminalPanel::effectiveColorScheme()
         qWarning() << "Failed to write" << outPath << "- foreground/background overrides ignored";
         return m_schemeResolved;
     }
+    // A copy of an embedded scheme (":/qtermwidget/...") keeps the resource's
+    // read-only permissions, which would make the overrides below fail.
+    QFile::setPermissions(outPath, QFile::permissions(outPath)
+                                       | QFileDevice::WriteOwner | QFileDevice::ReadOwner);
 
     // .colorscheme files are QSettings-compatible INI; rewriting just the
     // Foreground/Background groups keeps the base palette intact.
@@ -744,9 +748,8 @@ QTermWidget *TerminalPanel::createTermWidget(const QString &command)
     term->setWorkingDirectory(m_cwd);
     term->setTerminalOpacity(1.0);
 
-    // NOTE: Sixel image protocol is not supported by upstream QTermWidget.
-    // Tracking: https://github.com/lxqt/qtermwidget — no sixel code exists.
-    // When/if upstream adds sixel support, enable it here.
+    // Sixel images need nothing here: the bundled qtermwidget fork decodes
+    // and draws them itself (a system qtermwidget shows none).
 
     // Installed unconditionally: copy-on-select (gated by m_cfg.copyOnSelect
     // inside eventFilter() itself - qtermwidget only mirrors the selection to
