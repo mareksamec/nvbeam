@@ -113,8 +113,8 @@ and cell sizes in device pixels (on a scaled monitor programs were told the
 logical cell size, rendered too few pixels, and Qt stretched the image).
 Tested headless (`tst_sixeldecoder`, `tst_sixelemulation`,
 `tst_sixeldisplay`, `tst_sixelscaled`, and decoding ImageMagick and chafa
-output against the source image) and in the app with `chafa -f sixel`, on
-scale 1.0 and 1.7 monitors.
+output against the source image) and in the app with `chafa -f sixel`,
+including on a monitor scaled to 1.7.
 
 Differences from the plan below:
 - The decoder is a standalone `SixelDecoder` class with its own state
