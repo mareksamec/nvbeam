@@ -84,6 +84,11 @@ void TestSixelScaled::imageIsDrawnAtDeviceResolution()
     display.resize(400, 200);
     Vt102Emulation emulation;
     display.setScreenWindow(emulation.createWindow());
+    // As Session wires it: the screen takes the display's size as soon as the
+    // display has one, so the window never spans more lines than the screen
+    // (ScreenWindow::currentLine() asserts on that in debug builds).
+    connect(&display, &TerminalDisplay::changedContentSizeSignal, &emulation,
+            [&] { emulation.setImageSize(display.lines(), display.columns()); });
     display.setBackgroundColor(Qt::white);
     display.show();
     QVERIFY(QTest::qWaitForWindowExposed(&display));

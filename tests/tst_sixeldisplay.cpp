@@ -39,6 +39,11 @@ void TestSixelDisplay::imageIsVisibleUnderParentStyleSheet()
 
     Vt102Emulation emulation;
     display->setScreenWindow(emulation.createWindow());
+    // As Session wires it: the screen takes the display's size as soon as the
+    // display has one, so the window never spans more lines than the screen
+    // (ScreenWindow::currentLine() asserts on that in debug builds).
+    connect(display, &TerminalDisplay::changedContentSizeSignal, &emulation,
+            [&] { emulation.setImageSize(display->lines(), display->columns()); });
     // As in the app: the color scheme is set before the panel is shown, and
     // showing it applies the style sheet over the display's palette.
     display->setBackgroundColor(SchemeBackground);
