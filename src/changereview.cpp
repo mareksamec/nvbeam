@@ -31,6 +31,7 @@
 #include <QScopeGuard>
 #include <QScrollArea>
 #include <QScrollBar>
+#include <QtMath>
 #include <QAbstractTextDocumentLayout>
 #include <QTextBlock>
 #include <QTextDocument>
@@ -902,21 +903,42 @@ void FileCard::fitBody()
     const QScopeGuard done([this] { m_fitting = false; });
     // A QPlainTextEdit's document reports its height in lines, not pixels, so
     // the pixel height has to be summed from the laid-out blocks. The layout
-    // wraps at the widget's own width, which the panel's layout has already
+    // wraps at the viewport's width, which the panel's layout has already
     // set, and blockBoundingRect lays a block out on demand; the loop stops at
     // the cap, so a huge diff never lays out more than one screenful.
     const int cap = qMax(kMinBodyHeight, m_cfg.fileMaxHeight);
     QTextDocument *doc = m_body->document();
     QAbstractTextDocumentLayout *layout = doc->documentLayout();
-    qreal content = 2 * doc->documentMargin();
-    for (QTextBlock block = doc->begin(); block.isValid(); block = block.next()) {
-        content += layout->blockBoundingRect(block).height();
-        if (content >= cap)
-            break;
+    // Pixel height the body needs to show every line, or more than the cap.
+    // Rounded up, plus a pixel: QPlainTextEdit counts a line as visible only
+    // when it ends a pixel above the viewport's bottom edge.
+    const auto neededHeight = [&] {
+        qreal content = 2 * doc->documentMargin();
+        for (QTextBlock block = doc->begin(); block.isValid(); block = block.next()) {
+            content += layout->blockBoundingRect(block).height();
+            if (content >= cap)
+                break;
+        }
+        return qCeil(content) + 1 + 2 * m_body->frameWidth();
+    };
+
+    // The vertical scroll bar takes its width from the text, and the text's
+    // wrapping decides whether the bar is needed. Left to Qt (as needed),
+    // the two can flip each other forever: the bar appears, the narrower
+    // text no longer needs it, it goes, the wider text needs it again, and
+    // the event loop never gets back to the window. So the bar is decided
+    // here, once per measurement: never when the whole diff fits under the
+    // cap, always when it does not. Changing it re-wraps the text, so the
+    // height is measured again; that cannot flip the decision, since wider
+    // text never needs more height and narrower text never less.
+    int height = neededHeight();
+    const Qt::ScrollBarPolicy policy = height > cap ? Qt::ScrollBarAlwaysOn
+                                                    : Qt::ScrollBarAlwaysOff;
+    if (m_body->verticalScrollBarPolicy() != policy) {
+        m_body->setVerticalScrollBarPolicy(policy);
+        height = neededHeight();
     }
-    // A pixel of slack: a fractional line height would otherwise round down
-    // and give the body a scrollbar for the last line alone.
-    const int height = qBound(kMinBodyHeight, int(content) + 1 + 2 * m_body->frameWidth(), cap);
+    height = qBound(kMinBodyHeight, height, cap);
     if (height != m_fitted) {
         m_fitted = height;
         m_body->setFixedHeight(height);
