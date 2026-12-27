@@ -26,10 +26,10 @@
 ## Phase 5: Terminal + Advanced
 - [x] Embedded QTermWidget (splits, follows nvim cwd)
 - [x] Minimap (buffer content + highlight data)
-- [x] Image rendering (via `vim.ui.img` API when available)
+- [ ] Image rendering (via `vim.ui.img` API when available): only a placeholder `ImageRenderer` overlay exists, waiting for the API
 
 ## Phase 6: Native Image Preview
-- [ ] Custom RPC notification handler (`nvbeam_image_show`, `nvbeam_image_hide`)
+- [ ] Custom RPC notification handler (`nvbeam_image_show`, `nvbeam_image_hide`): `lua/nvbeam-plugin.lua` is an example sender (netrw only), nvbeam handles neither notification yet
 - [ ] Signal pipeline: NvimProcess → MainWindow → ImageRenderer
 - [ ] Bundled Lua plugin (`nvbeam_preview.lua`) with adapter pattern for file browsers:
   - [ ] netrw / Lexplore
@@ -66,7 +66,7 @@
 
 ## Pipeline adjustments
  - [x] Allow to publish release build from branch
- - [ ] Do not run build pipelines in PR/branch when only .md files are updated.
+ - [x] Do not run build pipelines in PR/branch when only .md files are updated (`paths-ignore` in `ci.yml`, also covers `tasks/`, `packaging/` and sample configs)
  - [x] OpenBSD build pipeline (manual `.github/workflows/openbsd.yml`) and port skeleton in `packaging/openbsd/`
  - [ ] Create comprehensive project documentation with examples on GitHub - suggest best approach.
 
@@ -76,7 +76,11 @@
 - [x] `-c` switch for a custom config file path
 - [x] Example config file in the project root
 ### Term
-- [ ] Sixel images in the terminal: implemented in the bundled qtermwidget fork (task 022), not yet tested in the app
+- [x] Sixel images in the terminal through the bundled qtermwidget fork (task 022, v0.3.5), tested in the app with `chafa`, also on a scaled monitor
+- [ ] Kitty images in the terminal (task 022, step 3)
+- [ ] `[terminal]` image options and image support detection by tools such as yazi (task 022, step 5)
+- [ ] iTerm2 inline images, optional (task 022, step 4)
+- [ ] OpenBSD build with the terminal: the fork's pty code is untested there, the port still builds with the terminal off
 - [x] Shift+Insert and Ctrl+Shift+V paste the clipboard into the terminal
 - [x] Optional PuTTY-style right-click paste
 - [x] Terminal font antialiasing and hinting options
@@ -103,15 +107,18 @@
 ## Side TERM - AI agent features
 
 ### Claude
-[ ] **Support diff view**
-- [ ] IF Claude CLI supports it (does it have some api/control interface?) Enable if claude is running in the side term (how to do the detection properly? E.g. I use alias claude and claude-personal for personal account)
-- [ ] (available in Claude Code cloud and some editors like Zed)
+[x] **Support diff view**
 - [x] Diff view can be expanded next to the side term
 - [x] Add button and a keyboard shortcut for it
 - [x] Change review panel (Ctrl+Shift+R): live per-file diffs of the worktree or branch, syntax colors, image diffs
+- Dropped: the Claude Code IDE bridge (tasks 002 and 003, unmerged branch `feat/claude-ide-bridge`). It needed no CLI
+  detection (Claude connects through environment variables, whatever the alias), but `openDiff` only arrives when the
+  agent asks for approval, so the diff stayed empty in auto-accept modes. The review panel (task 005) reads `git diff`
+  instead and works with any agent.
 
 ### Codex (ChatGPT)
-- Same for Codex CLI if possible.
+- Parked: the `codex` TUI exposes no file change events to a third party; only the process that starts
+  `codex app-server` receives them (task 001). The review panel covers Codex edits like any other change on disk.
 
 
 ## Project rename
@@ -144,6 +151,11 @@
 [x] **File dialog**
 - [x] Browse button in the switcher (Ctrl+O file, Ctrl+Shift+O folder) opens the system file dialog: KDE's dialog with Dolphin's Places and bookmarks on Plasma
 - [x] Qt's fallback dialog lists the standard folders and the user-places.xbel bookmarks
+
+## Releases 2026-12 (v0.3.3 - v0.3.6)
+- [x] Release deb and rpm ship the embedded terminal, Ubuntu CI job builds with the terminal on Ubuntu 26.04
+- [x] README screenshot
+- [x] Review panel stays responsive on large change sets and no longer hangs in a layout loop
 
 ## Upstream issues
 
