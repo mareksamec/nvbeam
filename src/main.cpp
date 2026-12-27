@@ -7,6 +7,7 @@
 #include <cstdio>
 #include "mainwindow.h"
 #include "config.h"
+#include "configreload.h"
 
 // Validate the config file and print findings. Exit codes:
 // 0 = clean, 1 = warnings only, 2 = errors (unparsable or missing file).
@@ -107,19 +108,14 @@ int main(int argc, char *argv[])
     if (parser.isSet(checkOption))
         return checkConfig(parser.value(configOption));
 
-    Config cfg = Config::load(parser.value(configOption));
-
-    if (parser.isSet(fontOption)) {
-        cfg.fontFamily = parser.value(fontOption);
-    }
-    if (parser.isSet(fontSizeOption)) {
-        cfg.fontSize = parser.value(fontSizeOption).toInt();
-    }
-    if (parser.isSet(nativeUiOption)) {
-        cfg.extPopupmenu = true;
-        cfg.extTabline = true;
-        cfg.extMessages = true;
-    }
+    // The window keeps the source, so a reload applies the same overrides.
+    ConfigSource source;
+    source.path = parser.value(configOption);
+    source.fontFamily = parser.value(fontOption);
+    source.fontSize = parser.value(fontSizeOption).toInt();
+    source.nativeUi = parser.isSet(nativeUiOption);
+    Config cfg = Config::load(source.path);
+    source.applyOverrides(cfg);
 
     // Collect unknown args to pass to nvim
     QStringList nvimArgs = parser.unknownOptionNames();
@@ -149,7 +145,7 @@ int main(int argc, char *argv[])
         }
     }
 
-    MainWindow window(cfg, filteredArgs);
+    MainWindow window(cfg, source, filteredArgs);
     window.show();
 
     return app.exec();

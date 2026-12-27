@@ -159,6 +159,7 @@ QUrl linkInSelection(const QString &selection)
 TerminalPanel::TerminalPanel(const TerminalConfig &cfg, QWidget *parent)
     : QWidget(parent)
     , m_cfg(cfg)
+    , m_configuredFontSize(cfg.fontSize)
     , m_cwd(QDir::homePath())
 {
     auto *layout = new QVBoxLayout(this);
@@ -659,6 +660,39 @@ void TerminalPanel::changeFontSize(int delta)
 #else
     Q_UNUSED(delta);
 #endif
+}
+
+void TerminalPanel::applyLiveConfig(const TerminalConfig &cfg)
+{
+#ifdef NVBEAM_HAS_TERMINAL
+    const QFont oldFont = terminalFont();
+#endif
+    if (cfg.fontSize != m_configuredFontSize) {
+        m_configuredFontSize = cfg.fontSize;
+        m_cfg.fontSize = cfg.fontSize;
+    }
+    m_cfg.fontFamily = cfg.fontFamily;
+    m_cfg.antialiasing = cfg.antialiasing;
+    m_cfg.hinting = cfg.hinting;
+    m_cfg.followCwd = cfg.followCwd;
+    m_cfg.rightClickPaste = cfg.rightClickPaste;
+    m_cfg.copyOnSelect = cfg.copyOnSelect;
+    m_cfg.refreshPromptOnGitChange = cfg.refreshPromptOnGitChange;
+#ifdef NVBEAM_HAS_TERMINAL
+    // Only touch the terminals for a real change: a new history size clears the
+    // selection, a new font resizes the shell.
+    const QFont font = terminalFont();
+    for (auto *term : m_terminals) {
+        if (font != oldFont)
+            term->setTerminalFont(font);
+        if (cfg.scrollback != m_cfg.scrollback)
+            term->setHistorySize(cfg.scrollback);
+        if (cfg.wordCharacters != m_cfg.wordCharacters)
+            term->setWordCharacters(cfg.wordCharacters);
+    }
+#endif
+    m_cfg.scrollback = cfg.scrollback;
+    m_cfg.wordCharacters = cfg.wordCharacters;
 }
 
 #ifdef NVBEAM_HAS_TERMINAL

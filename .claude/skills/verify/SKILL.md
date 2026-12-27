@@ -43,7 +43,7 @@ Permanent `QLoggingCategory` trace points live in `src/logging.h`/`logging.cpp`,
 - `nvbeam.minimap.debug=true` - minimap view polls + content scans
 - `nvbeam.redraw.debug=true` - every nvim redraw event name (very chatty)
 - `nvbeam.messages.debug=true` - nvim's `ext_messages` stream, including `E...:` errors
-- `nvbeam.title`, `nvbeam.focus`, `nvbeam.session`, `nvbeam.review` - the matching feature
+- `nvbeam.title`, `nvbeam.focus`, `nvbeam.session`, `nvbeam.config`, `nvbeam.review` - the matching feature
 
 Add new categories there instead of sprinkling temporary `qDebug()` calls; they cost nothing when disabled.
 

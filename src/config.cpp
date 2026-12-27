@@ -318,6 +318,17 @@ void readProjects(const toml::value &data, QList<ProjectEntry> &out,
 
 } // namespace
 
+QStringList Config::knownOptionNames()
+{
+    QStringList names{QStringLiteral("[[projects]]")};
+    for (const KnownSection &section : kKnownSections) {
+        for (const char *key : section.keys)
+            names.append(QStringLiteral("[%1] %2").arg(QLatin1String(section.name),
+                                                       QLatin1String(key)));
+    }
+    return names;
+}
+
 QString Config::configPath()
 {
     QString configDir = QStandardPaths::writableLocation(QStandardPaths::AppConfigLocation);

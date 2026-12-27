@@ -103,6 +103,12 @@ public:
     /// splits opened later.
     void changeFontSize(int delta);
 
+    /// Take over the options that can change while shells are running: font,
+    /// scrollback, word characters, copy/paste and cwd behavior. The rest of
+    /// cfg is ignored. A zoomed font size survives unless the configured size
+    /// itself changed.
+    void applyLiveConfig(const TerminalConfig &cfg);
+
     /// Point the panel at a project: dir becomes the working directory and
     /// commands the exec commands (side terminal: the per-project
     /// side_command keys, one split each).
@@ -223,6 +229,7 @@ private:
     QSplitter *m_splitter = nullptr;
     QToolBar *m_toolbar = nullptr;
     TerminalConfig m_cfg;
+    int m_configuredFontSize = 0; // m_cfg.fontSize before any zooming
     QString m_cwd;
     QString m_schemeResolved; // cached result of effectiveColorScheme()
 
