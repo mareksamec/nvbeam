@@ -140,3 +140,7 @@ unchecked boxes were left out here. Details of finished tasks are in
 - [x] Release deb and rpm ship the embedded terminal, Ubuntu CI job builds with the terminal on Ubuntu 26.04
 - [x] README screenshot
 - [x] Review panel stays responsive on large change sets and no longer hangs in a layout loop
+
+## Unreleased
+- [x] `:restart` and Ctrl+Shift+F5 restart nvim in place: nvbeam follows the "restart" UI event to the new server.
+  Before, it opened an empty nvim and left the new server running

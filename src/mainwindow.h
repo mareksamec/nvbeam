@@ -77,7 +77,10 @@ private:
     /// Project switcher overlay and its shortcut.
     void setupSwitcher();
 
-    /// An nvim instance is up (the first one, or a keep_running restart):
+    /// Drop what the previous nvim instance left on screen, before a new one
+    /// attaches.
+    void clearNvimUi();
+    /// An nvim instance is up (the first one, a keep_running start or :restart):
     /// apply a folder from the command line, then attach on the next
     /// event-loop turn.
     void onNvimReady();

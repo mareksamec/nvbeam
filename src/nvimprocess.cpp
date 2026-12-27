@@ -1,6 +1,8 @@
 #include "nvimprocess.h"
 #include <QDebug>
+#include <QLocalSocket>
 #include <QtEndian>
+#include <utility>
 
 // Msgpack format constants
 namespace msgpack {
@@ -44,6 +46,7 @@ namespace msgpack {
 NvimProcess::NvimProcess(QObject *parent)
     : QObject(parent)
     , m_process(new QProcess(this))
+    , m_channel(m_process)
 {
     connect(m_process, &QProcess::readyReadStandardOutput, this, &NvimProcess::onReadyRead);
     connect(m_process, QOverload<int, QProcess::ExitStatus>::of(&QProcess::finished),
@@ -57,12 +60,10 @@ NvimProcess::~NvimProcess()
 
 void NvimProcess::start(const QStringList &nvimArgs)
 {
-    // Reset RPC state so start() can be called again after the previous nvim
-    // instance exited (keep_running restarts): leftover partial messages and
-    // response callbacks belong to the dead process.
-    m_buffer.clear();
-    m_callbacks.clear();
-    m_decodeIncomplete = false;
+    // start() can be called again after the previous nvim instance exited
+    // (keep_running), including one that was followed over a socket.
+    resetRpcState();
+    m_channel = m_process;
 
     QStringList args = {"--embed"};
     args.append(nvimArgs);
@@ -73,6 +74,19 @@ void NvimProcess::start(const QStringList &nvimArgs)
     }
     qDebug() << "Neovim started, pid:" << m_process->processId();
 
+    requestReady();
+}
+
+void NvimProcess::resetRpcState()
+{
+    m_buffer.clear();
+    m_callbacks.clear();
+    m_decodeIncomplete = false;
+    m_waitingForReady = false;
+}
+
+void NvimProcess::requestReady()
+{
     // Send a simple request to confirm nvim is ready, then emit ready on first response
     m_waitingForReady = true;
     request("nvim_get_api_info", {});
@@ -87,13 +101,22 @@ void NvimProcess::stop()
             m_process->kill();
         }
     }
+    // After the process, not before: if it was in the middle of a :restart, its
+    // exit has just connected us to the replacement, which has to quit as well.
+    if (m_socket) {
+        notify("nvim_command", {"qa!"});
+        // A restarted nvim is not our child, so it cannot be killed here. If it
+        // is busy, it still finds the qa! in the socket once it reads again.
+        if (!m_socket->waitForDisconnected(1000) && m_socket)
+            m_socket->disconnectFromServer();
+    }
 }
 
 void NvimProcess::request(const QString &method, const QVariantList &args)
 {
     QVariantList msg = {0, m_msgid++, method, args};
     QByteArray encoded = encodeMsgpack(QVariant(msg));
-    m_process->write(encoded);
+    m_channel->write(encoded);
 }
 
 void NvimProcess::request(const QString &method, const QVariantList &args,
@@ -103,7 +126,7 @@ void NvimProcess::request(const QString &method, const QVariantList &args,
     m_callbacks[id] = callback;
     QVariantList msg = {0, m_msgid++, method, args};
     QByteArray encoded = encodeMsgpack(QVariant(msg));
-    m_process->write(encoded);
+    m_channel->write(encoded);
 }
 
 void NvimProcess::notify(const QString &method, const QVariantList &args)
@@ -111,12 +134,12 @@ void NvimProcess::notify(const QString &method, const QVariantList &args)
     // RPC notification: [type=2, method, params]
     QVariantList msg = {2, method, args};
     QByteArray encoded = encodeMsgpack(QVariant(msg));
-    m_process->write(encoded);
+    m_channel->write(encoded);
 }
 
 void NvimProcess::onReadyRead()
 {
-    m_buffer.append(m_process->readAllStandardOutput());
+    m_buffer.append(m_channel->readAll());
     parseMessages(m_buffer);
 }
 
@@ -124,7 +147,72 @@ void NvimProcess::onProcessFinished(int exitCode, QProcess::ExitStatus status)
 {
     Q_UNUSED(status)
     qDebug() << "Neovim exited with code:" << exitCode;
+    onChannelClosed();
+}
+
+void NvimProcess::onChannelClosed()
+{
+    // nvim announces the replacement before it tries to quit. If the quit was
+    // refused (unsaved changes) it stopped the replacement again, so an address
+    // can be stale by now; connecting then fails and this is a normal exit.
+    if (!m_restartAddress.isEmpty() && connectToReplacement()) {
+        emit restarting();
+        return;
+    }
     emit finished();
+}
+
+bool NvimProcess::connectToReplacement()
+{
+    const QString address = std::exchange(m_restartAddress, {});
+    const QVariantMap channelConfig = std::exchange(m_restartChannelConfig, {});
+
+    // The server is already listening when nvim announces it, so this does not
+    // wait in practice.
+    auto *socket = new QLocalSocket(this);
+    socket->connectToServer(address);
+    if (!socket->waitForConnected(3000)) {
+        qWarning() << "Cannot connect to the restarted nvim at" << address << ":"
+                   << socket->errorString();
+        delete socket;
+        return false;
+    }
+    qDebug() << "Neovim restarted, connected to" << address;
+
+    resetRpcState();
+    m_socket = socket;
+    m_channel = socket;
+    connect(socket, &QLocalSocket::readyRead, this, &NvimProcess::onReadyRead);
+    connect(socket, &QLocalSocket::disconnected, this, [this, socket]() {
+        // The last messages can arrive together with the disconnect, among
+        // them the event announcing the next restart.
+        if (socket->bytesAvailable() > 0)
+            onReadyRead();
+        m_socket = nullptr;
+        m_channel = m_process;
+        socket->deleteLater();
+        onChannelClosed();
+    });
+
+    // Neovim 0.13+: carries over "exit when this channel closes", so a crash
+    // of nvbeam does not leave the server running. 0.12 sends no properties.
+    if (!channelConfig.isEmpty())
+        request("nvim_chan_set", {0, channelConfig});
+    requestReady();
+    return true;
+}
+
+void NvimProcess::noteRestart(const QVariantList &events)
+{
+    // Each event is [name, args, args, ...].
+    for (const QVariant &event : events) {
+        const QVariantList batch = event.toList();
+        if (batch.size() < 2 || batch.first().toString() != QLatin1String("restart"))
+            continue;
+        const QVariantList args = batch.at(1).toList();
+        m_restartAddress = args.value(0).toString();
+        m_restartChannelConfig = args.value(1).toMap();
+    }
 }
 
 void NvimProcess::parseMessages(const QByteArray &data)
@@ -162,7 +250,9 @@ void NvimProcess::parseMessages(const QByteArray &data)
             // Notification: [2, method, params]
             QString method = msgList[1].toString();
             if (method == "redraw") {
-                emit redraw(msgList[2].toList());
+                const QVariantList events = msgList[2].toList();
+                noteRestart(events);
+                emit redraw(events);
             } else {
                 emit notification(method, msgList[2].toList());
             }

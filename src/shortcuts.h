@@ -41,6 +41,7 @@ inline QKeySequence toggleReviewDiffMode()
 {
     return QKeySequence(Qt::CTRL | Qt::SHIFT | Qt::Key_D);
 }
+inline QKeySequence restartNvim() { return QKeySequence(Qt::CTRL | Qt::SHIFT | Qt::Key_F5); }
 inline QKeySequence pasteInsert() { return QKeySequence(Qt::SHIFT | Qt::Key_Insert); }
 inline QKeySequence pasteClipboard() { return QKeySequence(Qt::CTRL | Qt::SHIFT | Qt::Key_V); }
 inline QKeySequence toggleProjectSwitcher()

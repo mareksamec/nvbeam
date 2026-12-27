@@ -552,6 +552,14 @@ void MainWindow::setupShortcuts()
             m_review->toggleMode();
     });
 
+    // Ctrl+Shift+F5: restart nvim to pick up a changed Neovim config or
+    // plugins. The terminals and whatever runs in them are not touched.
+    auto *restartShortcut = new QShortcut(Shortcuts::restartNvim(), this);
+    connect(restartShortcut, &QShortcut::activated, this, [this] {
+        m_nvim->request("nvim_exec_lua",
+            {QStringLiteral("return nvbeam and nvbeam.restart()"), QVariantList{}});
+    });
+
     // Arrow-down toolbar button: broadcast nvim's current cwd to all splits of
     // the panel whose button was clicked.
     auto connectCwdBroadcast = [this](TerminalPanel *panel) {
@@ -762,17 +770,29 @@ void MainWindow::setupNvim()
             close();
             return;
         }
-        // nvim exited (:q) but the window stays: drop the dead instance's
-        // grid state, start a fresh empty nvim and present the switcher over
-        // it (the ready handler re-attaches the UI and opens it).
-        m_grid->resetGrids();
+        // nvim exited (:q) but the window stays: start a fresh empty nvim and
+        // present the switcher over it (the ready handler re-attaches the UI
+        // and opens it).
+        clearNvimUi();
         m_showSwitcherOnReady = true;
         m_nvim->start({});
     });
+    // :restart: same window, new nvim. The ready handler attaches to it.
+    connect(m_nvim, &NvimProcess::restarting, this, &MainWindow::clearNvimUi);
     connect(m_grid, &GridWidget::gridSizeReady, this, [this](int rows, int cols) {
         resizeNvimGrid(cols, rows);
     });
     connect(m_nvim, &NvimProcess::ready, this, &MainWindow::onNvimReady);
+}
+
+void MainWindow::clearNvimUi()
+{
+    m_grid->resetGrids();
+    m_popupmenu->hidePopup();
+    m_cmdline->hideCmdline();
+    // changedtick starts over in a new instance and may repeat the old value,
+    // which would keep the old file in the minimap.
+    m_minimapLastTick = 0;
 }
 
 void MainWindow::onNvimReady()
@@ -816,7 +836,7 @@ void MainWindow::attachNvimUi()
     // define functions in a `nvbeam` table, and the poll timers call
     // tiny `return nvbeam.*()` chunks instead of resending and
     // recompiling whole files on every fire.
-    for (const char *script : {"statusline.lua", "bufferline.lua", "minimap.lua"}) {
+    for (const char *script : {"statusline.lua", "bufferline.lua", "minimap.lua", "restart.lua"}) {
         const QString lua = loadLua(QString::fromLatin1(script));
         if (!lua.isEmpty())
             m_nvim->request("nvim_exec_lua", {lua, QVariantList{}});

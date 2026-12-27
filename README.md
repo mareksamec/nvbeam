@@ -58,7 +58,7 @@ Each [GitHub release](https://github.com/mareksamec/nvbeam/releases) has a `.deb
 ## Requirements
 
 - Neovim 0.10+
-- Qt 6.x (Core, Gui, Widgets)
+- Qt 6.x (Core, Gui, Network, Widgets)
 - CMake 3.20+
 - C++20 compiler
 - libutf8proc (optional, for accurate character widths in the embedded terminal)
@@ -152,6 +152,11 @@ Any unrecognized arguments are passed directly to the embedded Neovim process.
 | Ctrl+Shift+L | Open the link in the focused terminal's selection |
 | Ctrl+Shift+R | Toggle the change review panel (git diff of the worktree, opens right of the side terminal) |
 | Ctrl+Shift+D | Switch the review panel between the worktree and the branch comparison |
+| Ctrl+Shift+F5 | Restart Neovim and restore its session (Neovim 0.12+) |
+
+### Restarting Neovim
+
+**Ctrl+Shift+F5** restarts Neovim to load a changed Neovim config or plugins, then reopens the same files and windows. The terminals and the programs in them keep running. Neovim refuses while a buffer has unsaved changes, and nvbeam shows its message. `:restart` works too, but on Neovim 0.12 it does not restore the session; from 0.13 on it does. Older versions have no `:restart`.
 
 ### Project switcher
 

@@ -1,6 +1,7 @@
 # Unit tests for nvbeam_core: the non-UI half of the app (config and project
-# files, git output parsing, color schemes, session state). Nothing here starts
-# a window or an nvim process, so the whole suite runs headless.
+# files, git output parsing, color schemes, session state), plus the RPC client
+# against a stand-in for nvim. Nothing here starts a window or a real nvim, so
+# the whole suite runs headless.
 find_package(Qt6 REQUIRED COMPONENTS Test)
 
 # Each file is one QTest class and one ctest case.
@@ -18,6 +19,7 @@ set(NVBEAM_TEST_SOURCES
     tst_pathinput.cpp
     tst_pathindex.cpp
     tst_theme.cpp
+    tst_nvimprocess.cpp
 )
 # The bundled qtermwidget fork embeds the files the terminal needs at runtime;
 # this checks they are reachable the way the widget looks them up.
@@ -49,3 +51,7 @@ foreach(src IN LISTS NVBEAM_TEST_SOURCES)
     set_tests_properties(${name} PROPERTIES
         ENVIRONMENT "QT_QPA_PLATFORM=offscreen;HOME=${CMAKE_CURRENT_BINARY_DIR}/home-${name}")
 endforeach()
+
+# NvimProcess is not part of nvbeam_core, so its test compiles it in.
+target_sources(tst_nvimprocess PRIVATE ${CMAKE_SOURCE_DIR}/src/nvimprocess.cpp)
+target_link_libraries(tst_nvimprocess PRIVATE Qt6::Network)

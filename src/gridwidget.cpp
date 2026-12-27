@@ -63,6 +63,7 @@ void GridWidget::resetGrids()
     m_cursorGrid = 1;
     m_cursorRow = 0;
     m_cursorCol = 0;
+    m_busy = false; // a busy_stop from the old instance will not come anymore
     m_selecting = false;
     m_pendingSelectPress = false;
     m_skipNextRelease = false;
