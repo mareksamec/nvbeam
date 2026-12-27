@@ -7,7 +7,14 @@
 #include <QHash>
 #include <functional>
 
-/// Manages the embedded Neovim process and msgpack-RPC communication
+class QLocalSocket;
+
+/// Manages the embedded Neovim process and msgpack-RPC communication.
+///
+/// The first instance is a child process and talks over its stdin/stdout. When
+/// the user runs :restart, nvim starts its own replacement and announces the
+/// address in a "restart" UI event; this class then follows it over a local
+/// socket. Users of the class only see restarting() and another ready().
 class NvimProcess : public QObject
 {
     Q_OBJECT
@@ -40,7 +47,11 @@ signals:
     /// Emitted when Neovim is ready to receive commands
     void ready();
 
-    /// Emitted when Neovim process exits
+    /// Emitted when nvim replaced itself (:restart) and the connection to the
+    /// new instance is up. ready() follows. State of the old one is void.
+    void restarting();
+
+    /// Emitted when Neovim exits without a replacement
     void finished();
 
 private slots:
@@ -48,11 +59,25 @@ private slots:
     void onProcessFinished(int exitCode, QProcess::ExitStatus status);
 
 private:
+    /// Forget everything that belongs to the previous nvim instance.
+    void resetRpcState();
+    /// Ask for a first response, which is what triggers ready().
+    void requestReady();
+    /// Remember the replacement server a "restart" UI event announces.
+    void noteRestart(const QVariantList &events);
+    /// The current instance is gone: follow its replacement, or report the exit.
+    void onChannelClosed();
+    /// Connect to the server announced by noteRestart(). False on failure.
+    bool connectToReplacement();
     void parseMessages(const QByteArray &data);
     QByteArray encodeMsgpack(const QVariant &value);
     QVariant decodeMsgpack(const QByteArray &data, int &offset);
 
     QProcess *m_process = nullptr;
+    QLocalSocket *m_socket = nullptr;   // set while attached to a restarted nvim
+    QIODevice *m_channel = nullptr;     // where RPC goes: m_process or m_socket
+    QString m_restartAddress;           // replacement server, empty = none announced
+    QVariantMap m_restartChannelConfig; // channel properties to carry over to it
     QByteArray m_buffer;
     uint32_t m_msgid = 0;
     bool m_waitingForReady = false;
