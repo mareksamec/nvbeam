@@ -24,6 +24,7 @@ class QSplitter;
 class QFrame;
 class QTimer;
 class QPushButton;
+struct TerminalConfig;
 
 /// Main application window hosting the Neovim grid
 class MainWindow : public QMainWindow
@@ -44,6 +45,46 @@ protected:
     bool focusNextPrevChild(bool next) override;
 
 private:
+    // Construction steps, called once by the constructor in this order.
+
+    /// Tabline, grid, minimap, command line, messages and statusline column.
+    void setupEditorArea();
+    /// Both terminals and the change review panel, laid out in the splitters
+    /// around the editor area.
+    void setupPanels(const TerminalConfig &termCfg, const TerminalConfig &sideCfg);
+    /// Window-wide keyboard shortcuts and the terminal toolbar requests that
+    /// share their actions.
+    void setupShortcuts();
+    /// Bottom-right toggle buttons (minimap, terminals, selection mode), kept
+    /// in sync with what they toggle. The caller adds the bar to the layout.
+    QWidget *createButtonBar(QWidget *central);
+    /// Bring back terminal splits, panel visibility, splitter proportions and
+    /// window geometry. The side terminal only reopens with a side command.
+    void restoreSession(bool haveSideCommand);
+    /// Create the nvim process object and its lifecycle handlers. The
+    /// constructor starts it last, once everything is connected.
+    void setupNvim();
+    /// Input, file drops and the externalized UI events of the grid.
+    void connectGrid();
+    /// Throttled bufferline and statusline refresh after a redraw.
+    void setupStatusPolls();
+    /// Git provider and branch switcher; no-op without the git segment.
+    void setupGit();
+    /// Viewport poll and debounced content scan of the minimap.
+    void setupMinimapPolls();
+    /// Follow nvim's cwd and current file (terminals, title, recent list).
+    void setupCwdTracking();
+    /// Project switcher overlay and its shortcut.
+    void setupSwitcher();
+
+    /// An nvim instance is up (the first one, or a keep_running restart):
+    /// apply a folder from the command line, then attach on the next
+    /// event-loop turn.
+    void onNvimReady();
+    /// Attach the UI at the grid's current size and register the Lua helpers
+    /// and push notifications with this nvim instance.
+    void attachNvimUi();
+
     /// Cycle keyboard focus through the Neovim grid and each terminal split,
     /// in split order, wrapping around. forward=false reverses direction
     /// (Ctrl+Shift+Tab).

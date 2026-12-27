@@ -110,6 +110,93 @@ void applyTerminalScheme(ReviewConfig &review, const Config &cfg)
     review.removedStripe = blendColors(review.background, review.removed, kStripeBlend);
 }
 
+/// The [terminal] options as the bottom terminal panel takes them.
+TerminalConfig bottomTerminalConfig(const Config &cfg)
+{
+    TerminalConfig termCfg;
+    termCfg.fontFamily = cfg.terminalFont.isEmpty() ? cfg.fontFamily : cfg.terminalFont;
+    termCfg.fontSize = cfg.terminalFontSize > 0 ? cfg.terminalFontSize : cfg.fontSize;
+    termCfg.followCwd = cfg.terminalFollowCwd;
+    termCfg.height = cfg.terminalHeight;
+    termCfg.colorScheme = cfg.terminalColorScheme;
+    termCfg.foreground = cfg.terminalForeground;
+    termCfg.background = cfg.terminalBackground;
+    termCfg.shell = cfg.terminalShell;
+    termCfg.shellArgs = cfg.terminalShellArgs;
+    if (!cfg.terminalExecCommand.isEmpty())
+        termCfg.execCommands = {cfg.terminalExecCommand};
+    termCfg.rightClickPaste = cfg.terminalRightClickPaste;
+    termCfg.copyOnSelect = cfg.terminalCopyOnSelect;
+    termCfg.wordCharacters = cfg.terminalWordCharacters;
+    termCfg.antialiasing = cfg.terminalAntialiasing;
+    termCfg.hinting = cfg.terminalHinting;
+    termCfg.scrollback = cfg.terminalScrollback;
+    termCfg.refreshPromptOnGitChange = cfg.terminalRefreshPromptOnGitChange;
+    termCfg.focusBorderColor = QColor(cfg.focusBorderColor);
+    return termCfg;
+}
+
+/// Side terminal: docked to the right of the editor area (next to the
+/// minimap), intended for CLI tools like claude or nanocoder. It does not
+/// follow nvim's cwd while running (changeDir types a "cd" command into
+/// the terminal, which would corrupt an interactive tool's input); instead
+/// it receives nvim's cwd once, right before it is shown.
+TerminalConfig sideTerminalConfig(const Config &cfg, const TerminalConfig &termCfg,
+                                  const QString &openFolder)
+{
+    TerminalConfig sideCfg = termCfg;
+    sideCfg.followCwd = false;
+    // The side terminal commands come from the [[projects]] entry matching the
+    // opened folder (none = plain shell), one split each. Resolved here, before
+    // the panel exists, because session restore may start its shells before the
+    // MainWindow constructor returns.
+    sideCfg.execCommands.clear();
+    for (const ProjectEntry &project : cfg.projects) {
+        if (!openFolder.isEmpty() && project.path == openFolder) {
+            sideCfg.execCommands = project.sideCommands;
+            break;
+        }
+    }
+    sideCfg.sidePanel = true;
+    // Independent font: fall back to the bottom terminal's font when unset.
+    if (!cfg.sideTerminalFont.isEmpty())
+        sideCfg.fontFamily = cfg.sideTerminalFont;
+    if (cfg.sideTerminalFontSize > 0)
+        sideCfg.fontSize = cfg.sideTerminalFontSize;
+    return sideCfg;
+}
+
+/// The [review] options, in the terminal's colors and the side terminal's font.
+ReviewConfig changeReviewConfig(const Config &cfg, const TerminalConfig &sideCfg)
+{
+    ReviewConfig reviewCfg;
+    reviewCfg.width = cfg.reviewWidth;
+    reviewCfg.refreshMs = cfg.reviewRefreshMs;
+    reviewCfg.timeoutMs = cfg.reviewTimeoutMs;
+    reviewCfg.base = cfg.reviewBase;
+    reviewCfg.mode = cfg.reviewMode == QLatin1String("branch") ? DiffMode::Branch
+                                                               : DiffMode::Unstaged;
+    reviewCfg.baseBranch = cfg.reviewBaseBranch;
+    // Font falls back to the side terminal's, which itself falls back to the
+    // bottom terminal's: the panel sits beside them and should match.
+    reviewCfg.fontFamily = !cfg.reviewFont.isEmpty() ? cfg.reviewFont : sideCfg.fontFamily;
+    reviewCfg.fontSize = cfg.reviewFontSize > 0 ? cfg.reviewFontSize : sideCfg.fontSize;
+    reviewCfg.maxLines = cfg.reviewMaxLines;
+    reviewCfg.maxFiles = cfg.reviewMaxFiles;
+    reviewCfg.fileMaxHeight = cfg.reviewFileMaxHeight;
+    reviewCfg.showContext = cfg.reviewShowContext;
+    reviewCfg.contextLines = cfg.reviewContextLines;
+    reviewCfg.imagePreview = cfg.reviewImagePreview;
+    reviewCfg.imageMaxBytes = cfg.reviewImageMaxBytes;
+    reviewCfg.syntax = cfg.reviewSyntax;
+    applyTerminalScheme(reviewCfg, cfg);
+    // An explicit file color beats the scheme, the same precedence the
+    // [terminal] foreground/background overrides have inside the scheme pass.
+    if (const QColor fileColor(cfg.reviewFileColor); fileColor.isValid())
+        reviewCfg.file = fileColor;
+    return reviewCfg;
+}
+
 } // namespace
 
 /// Load a Lua script from the lua/ directory next to the executable.
@@ -150,7 +237,7 @@ MainWindow::MainWindow(const Config &cfg, const QStringList &nvimArgs, QWidget *
     // A single positional argument that is an existing directory means the
     // user opened a folder (e.g. `nvbeam .`). Window geometry and terminal
     // split layout still restore normally; only the nvim/terminal cwd is
-    // overridden to point at the folder (handled once nvim is ready, below).
+    // overridden to point at the folder (see onNvimReady).
     QString openFolder;
     if (nvimArgs.size() == 1) {
         QFileInfo info(nvimArgs.first());
@@ -187,6 +274,55 @@ MainWindow::MainWindow(const Config &cfg, const QStringList &nvimArgs, QWidget *
                                    .arg(cfg.theme.border.name()));
     m_vsplitter->setChildrenCollapsible(false);
 
+    setupEditorArea();
+    const TerminalConfig termCfg = bottomTerminalConfig(cfg);
+    const TerminalConfig sideCfg = sideTerminalConfig(cfg, termCfg, openFolder);
+    setupPanels(termCfg, sideCfg);
+    layout->addWidget(m_vsplitter, 1);
+
+    setupShortcuts();
+    layout->addWidget(createButtonBar(central));
+    setCentralWidget(central);
+
+    // Whether this launch has a side terminal command at all. Without one there
+    // is no CLI tool to come back to, so the panel starts collapsed even when
+    // the session says it was open - the case of opening a single file
+    // ("Open with Nvbeam", a file picker) rather than a pinned project.
+    const bool haveSideCommand = !sideCfg.execCommands.isEmpty();
+    restoreSession(haveSideCommand);
+
+    // Popupmenu is a floating child of the grid
+    m_popupmenu = new PopupmenuWidget(cfg.theme, m_grid);
+
+    // Image renderer overlay (for future vim.ui.img API)
+    m_imageRenderer = new ImageRenderer(m_grid);
+
+    // The order matters: everything below connects to m_nvim, and the signal
+    // connections run in the order they are made.
+    setupNvim();
+    connectGrid();
+    setupStatusPolls();
+    setupGit();
+    setupMinimapPolls();
+    setupCwdTracking();
+    setupSwitcher();
+
+    m_nvim->start(nvimArgs);
+
+    // Ctrl+Tab cycles focus through the editor grid and each terminal split.
+    // It is caught by an application-level event filter because both the grid
+    // (GridWidget::event) and QTermWidget consume Tab before a QShortcut would
+    // see it.
+    qApp->installEventFilter(this);
+
+    // Focus the editor grid on startup rather than the terminal. The terminal
+    // panel grabs focus in its showEvent when started expanded, so defer this
+    // until the event loop has processed those show events.
+    QTimer::singleShot(0, this, [this]() { m_grid->setFocus(); });
+}
+
+void MainWindow::setupEditorArea()
+{
     // Editor area container: tabline, grid+minimap row, messages, statusline.
     // A QFrame (rather than plain QWidget) so a focus-highlight border can be
     // drawn around the whole column via stylesheet, matching the terminal
@@ -202,12 +338,12 @@ MainWindow::MainWindow(const Config &cfg, const QStringList &nvimArgs, QWidget *
     editorLayout->setContentsMargins(1, 1, 1, 1); // room for the focus-highlight border
     editorLayout->setSpacing(0);
 
-    m_tabline = new TablineWidget(cfg.theme, editorArea);
+    m_tabline = new TablineWidget(m_cfg.theme, editorArea);
     editorLayout->addWidget(m_tabline);
 
-    m_grid = new GridWidget(cfg.font(), editorArea);
-    m_grid->setMouseConfig(cfg.mouseTerminalSelection, cfg.mouseAutoCopy,
-                           QColor(cfg.mouseSelectionColor));
+    m_grid = new GridWidget(m_cfg.font(), editorArea);
+    m_grid->setMouseConfig(m_cfg.mouseTerminalSelection, m_cfg.mouseAutoCopy,
+                           QColor(m_cfg.mouseSelectionColor));
 
     // Grid + minimap side by side
     m_minimap = new MinimapWidget(editorArea);
@@ -221,21 +357,21 @@ MainWindow::MainWindow(const Config &cfg, const QStringList &nvimArgs, QWidget *
     // ext_messages implies ext_cmdline: nvim externalizes the command line
     // too, so a native bar has to render it. Sits between the grid and the
     // message log, hidden unless a cmdline is active.
-    m_cmdline = new CmdlineWidget(cfg.theme, editorArea);
-    if (cfg.extMessages)
+    m_cmdline = new CmdlineWidget(m_cfg.theme, editorArea);
+    if (m_cfg.extMessages)
         editorLayout->addWidget(m_cmdline);
 
-    m_messages = new MessageWidget(cfg.theme, editorArea);
-    if (cfg.extMessages)
+    m_messages = new MessageWidget(m_cfg.theme, editorArea);
+    if (m_cfg.extMessages)
         editorLayout->addWidget(m_messages);
     else
         m_messages->hide(); // not in the layout; would otherwise paint at (0,0)
 
-    m_statusline = new StatuslineWidget(cfg.theme, cfg.statuslineDivider, editorArea);
+    m_statusline = new StatuslineWidget(m_cfg.theme, m_cfg.statuslineDivider, editorArea);
     // Branch name source: the built-in GitStatus provider by default, gitsigns
     // (vim.b.gitsigns_head) only when the user asks for it.
-    m_statusline->setGitsignsBranch(cfg.uiGitsignsBranch);
-    if (cfg.extStatusline)
+    m_statusline->setGitsignsBranch(m_cfg.uiGitsignsBranch);
+    if (m_cfg.extStatusline)
         editorLayout->addWidget(m_statusline);
 
     // Highlight the whole editor column (tabline/grid/minimap/statusline) with
@@ -261,99 +397,27 @@ MainWindow::MainWindow(const Config &cfg, const QStringList &nvimArgs, QWidget *
             : QStringLiteral("doautocmd <nomodeline> FocusLost");
         m_nvim->request("nvim_command", {cmd});
     });
+}
 
+void MainWindow::setupPanels(const TerminalConfig &termCfg, const TerminalConfig &sideCfg)
+{
     // Embedded terminal panel (VSCode-like, below statusline)
-    TerminalConfig termCfg;
-    termCfg.fontFamily = cfg.terminalFont.isEmpty() ? cfg.fontFamily : cfg.terminalFont;
-    termCfg.fontSize = cfg.terminalFontSize > 0 ? cfg.terminalFontSize : cfg.fontSize;
-    termCfg.followCwd = cfg.terminalFollowCwd;
-    termCfg.height = cfg.terminalHeight;
-    termCfg.colorScheme = cfg.terminalColorScheme;
-    termCfg.foreground = cfg.terminalForeground;
-    termCfg.background = cfg.terminalBackground;
-    termCfg.shell = cfg.terminalShell;
-    termCfg.shellArgs = cfg.terminalShellArgs;
-    if (!cfg.terminalExecCommand.isEmpty())
-        termCfg.execCommands = {cfg.terminalExecCommand};
-    termCfg.rightClickPaste = cfg.terminalRightClickPaste;
-    termCfg.copyOnSelect = cfg.terminalCopyOnSelect;
-    termCfg.wordCharacters = cfg.terminalWordCharacters;
-    termCfg.antialiasing = cfg.terminalAntialiasing;
-    termCfg.hinting = cfg.terminalHinting;
-    termCfg.scrollback = cfg.terminalScrollback;
-    termCfg.refreshPromptOnGitChange = cfg.terminalRefreshPromptOnGitChange;
-    termCfg.focusBorderColor = QColor(cfg.focusBorderColor);
     m_terminal = new TerminalPanel(termCfg, m_vsplitter);
-
-    // Side terminal: docked to the right of the editor area (next to the
-    // minimap), intended for CLI tools like claude or nanocoder. It does not
-    // follow nvim's cwd while running (changeDir types a "cd" command into
-    // the terminal, which would corrupt an interactive tool's input); instead
-    // it receives nvim's cwd once, right before it is shown.
-    TerminalConfig sideCfg = termCfg;
-    sideCfg.followCwd = false;
-    // The side terminal commands come from the [[projects]] entry matching the
-    // opened folder (none = plain shell), one split each. Resolved here, before
-    // the panel exists, because session restore may start its shells in this
-    // constructor.
-    sideCfg.execCommands.clear();
-    for (const ProjectEntry &project : cfg.projects) {
-        if (!openFolder.isEmpty() && project.path == openFolder) {
-            sideCfg.execCommands = project.sideCommands;
-            break;
-        }
-    }
-    // Whether this launch has a side terminal command at all. Without one there
-    // is no CLI tool to come back to, so the panel starts collapsed even when
-    // the session says it was open - the case of opening a single file
-    // ("Open with Nvbeam", a file picker) rather than a pinned project.
-    const bool haveSideCommand = !sideCfg.execCommands.isEmpty();
-    sideCfg.sidePanel = true;
-    // Independent font: fall back to the bottom terminal's font when unset.
-    if (!cfg.sideTerminalFont.isEmpty())
-        sideCfg.fontFamily = cfg.sideTerminalFont;
-    if (cfg.sideTerminalFontSize > 0)
-        sideCfg.fontSize = cfg.sideTerminalFontSize;
 
     // Horizontal splitter: editor area (left) and side terminal (right).
     auto *hsplitter = new QSplitter(Qt::Horizontal, m_vsplitter);
     m_hsplitter = hsplitter;
     hsplitter->setStyleSheet(QStringLiteral("QSplitter::handle { background: %1; width: 2px; }")
-                                 .arg(cfg.theme.border.name()));
+                                 .arg(m_cfg.theme.border.name()));
     hsplitter->setChildrenCollapsible(false);
     m_sideTerminal = new TerminalPanel(sideCfg, hsplitter);
     // Change review panel: third child, so it opens to the right of the side
     // terminal that runs the agent whose changes it shows. Hidden until asked
     // for (the review button or Ctrl+Shift+R).
-    ReviewConfig reviewCfg;
-    reviewCfg.width = cfg.reviewWidth;
-    reviewCfg.refreshMs = cfg.reviewRefreshMs;
-    reviewCfg.timeoutMs = cfg.reviewTimeoutMs;
-    reviewCfg.base = cfg.reviewBase;
-    reviewCfg.mode = cfg.reviewMode == QLatin1String("branch") ? DiffMode::Branch
-                                                               : DiffMode::Unstaged;
-    reviewCfg.baseBranch = cfg.reviewBaseBranch;
-    // Font falls back to the side terminal's, which itself falls back to the
-    // bottom terminal's: the panel sits beside them and should match.
-    reviewCfg.fontFamily = !cfg.reviewFont.isEmpty() ? cfg.reviewFont : sideCfg.fontFamily;
-    reviewCfg.fontSize = cfg.reviewFontSize > 0 ? cfg.reviewFontSize : sideCfg.fontSize;
-    reviewCfg.maxLines = cfg.reviewMaxLines;
-    reviewCfg.maxFiles = cfg.reviewMaxFiles;
-    reviewCfg.fileMaxHeight = cfg.reviewFileMaxHeight;
-    reviewCfg.showContext = cfg.reviewShowContext;
-    reviewCfg.contextLines = cfg.reviewContextLines;
-    reviewCfg.imagePreview = cfg.reviewImagePreview;
-    reviewCfg.imageMaxBytes = cfg.reviewImageMaxBytes;
-    reviewCfg.syntax = cfg.reviewSyntax;
-    applyTerminalScheme(reviewCfg, cfg);
-    // An explicit file color beats the scheme, the same precedence the
-    // [terminal] foreground/background overrides have inside the scheme pass.
-    if (const QColor fileColor(cfg.reviewFileColor); fileColor.isValid())
-        reviewCfg.file = fileColor;
-    m_review = new ChangeReviewPanel(reviewCfg, hsplitter);
+    m_review = new ChangeReviewPanel(changeReviewConfig(m_cfg, sideCfg), hsplitter);
     m_review->hide();
 
-    hsplitter->addWidget(editorArea);
+    hsplitter->addWidget(m_editorArea);
     hsplitter->addWidget(m_sideTerminal);
     hsplitter->addWidget(m_review);
     hsplitter->setStretchFactor(0, 1); // editor area takes extra space
@@ -364,7 +428,7 @@ MainWindow::MainWindow(const Config &cfg, const QStringList &nvimArgs, QWidget *
     // leaving the side terminal at whatever width the user dragged it to, and
     // reopens at the width it had when it was last closed.
     connect(m_review, &ChangeReviewPanel::visibilityChanged, this,
-            [hsplitter, width = cfg.reviewWidth](bool visible) mutable {
+            [hsplitter, width = m_cfg.reviewWidth](bool visible) mutable {
         QList<int> sizes = hsplitter->sizes();
         if (sizes.size() < 3)
             return;
@@ -394,8 +458,10 @@ MainWindow::MainWindow(const Config &cfg, const QStringList &nvimArgs, QWidget *
     m_vsplitter->addWidget(m_terminal);
     m_vsplitter->setStretchFactor(0, 1); // editor area takes extra space
     m_vsplitter->setStretchFactor(1, 0);
-    layout->addWidget(m_vsplitter, 1);
+}
 
+void MainWindow::setupShortcuts()
+{
     // Ctrl+` toggles terminal panel
     auto *termShortcut = new QShortcut(Shortcuts::toggleTerminal(), this);
     connect(termShortcut, &QShortcut::activated, m_terminal, &TerminalPanel::toggle);
@@ -523,7 +589,10 @@ MainWindow::MainWindow(const Config &cfg, const QStringList &nvimArgs, QWidget *
     connect(pasteShortcut1, &QShortcut::activated, this, pasteHandler);
     auto *pasteShortcut2 = new QShortcut(Shortcuts::pasteClipboard(), this);
     connect(pasteShortcut2, &QShortcut::activated, this, pasteHandler);
+}
 
+QWidget *MainWindow::createButtonBar(QWidget *central)
+{
     // Bottom-right toggle buttons (minimap, terminal)
     auto *btnBar = new QWidget(central);
     auto *btnLayout = new QHBoxLayout(btnBar);
@@ -536,8 +605,8 @@ MainWindow::MainWindow(const Config &cfg, const QStringList &nvimArgs, QWidget *
         "border-radius: 3px; padding: 2px 8px; font-size: 9pt; }"
         "QPushButton:hover { color: %4; background: %5; }"
         "QPushButton:checked { color: %6; border-color: %6; }")
-            .arg(cfg.theme.subtext.name(), cfg.theme.background.name(), cfg.theme.border.name(),
-                 cfg.theme.text.name(), cfg.theme.selection.name(), cfg.theme.accent.name());
+            .arg(m_cfg.theme.subtext.name(), m_cfg.theme.background.name(), m_cfg.theme.border.name(),
+                 m_cfg.theme.text.name(), m_cfg.theme.selection.name(), m_cfg.theme.accent.name());
 
     auto *minimapBtn = new QPushButton("⊟", central);
     minimapBtn->setToolTip("Toggle minimap");
@@ -575,7 +644,6 @@ MainWindow::MainWindow(const Config &cfg, const QStringList &nvimArgs, QWidget *
     btnLayout->addWidget(selModeBtn);
 
     btnBar->setFixedHeight(24);
-    layout->addWidget(btnBar);
 
     connect(minimapBtn, &QPushButton::toggled, m_minimap, &QWidget::setVisible);
     // Polls are skipped while the minimap is hidden, so kick one viewport
@@ -629,12 +697,15 @@ MainWindow::MainWindow(const Config &cfg, const QStringList &nvimArgs, QWidget *
             m_sideTerminalSuppressed = false;
     });
 
-    setCentralWidget(central);
+    return btnBar;
+}
 
+void MainWindow::restoreSession(bool haveSideCommand)
+{
     // --- Session restore ---
     // Terminal layout: restore split count + proportions before deciding
     // visibility, so the panel comes back exactly as it was left.
-    const bool restoreTerm = cfg.sessionRestoreTerminal && m_session->hasTerminalState();
+    const bool restoreTerm = m_cfg.sessionRestoreTerminal && m_session->hasTerminalState();
     if (restoreTerm)
         m_terminal->restoreSplits(m_session->terminalSplitCount(),
                                   m_session->terminalSplitterState());
@@ -642,20 +713,20 @@ MainWindow::MainWindow(const Config &cfg, const QStringList &nvimArgs, QWidget *
     // Expanded state: when session restore is active it takes precedence over
     // the start_expanded config default; otherwise fall back to the config.
     const bool startExpanded = restoreTerm ? m_session->terminalExpanded()
-                                           : cfg.terminalStartExpanded;
+                                           : m_cfg.terminalStartExpanded;
     // Toggling the button (after connections are wired) keeps panel and button
     // in sync and triggers TerminalPanel::showEvent, which starts the shell.
     if (startExpanded)
         m_termBtn->setChecked(true);
 
     // Side terminal visibility: restored only when this launch actually has a
-    // side command (see haveSideCommand above). Shown directly rather than via
+    // side command (see the constructor). Shown directly rather than via
     // the button: the button handler queries nvim's cwd, but m_nvim does not
     // exist yet. At startup the shell's default cwd matches nvim's anyway.
     // showEvent syncs the button and seeds the panel width.
     // Side terminal width per split, remembered across runs; falls back to
     // [side_terminal] width from the config when there is nothing saved.
-    if (cfg.sessionRestoreWindow)
+    if (m_cfg.sessionRestoreWindow)
         m_sideSplitWidth = m_session->sideTerminalSplitWidth();
     const bool restoreSide = restoreTerm && m_session->sideTerminalVisible();
     m_sideTerminalSuppressed = restoreSide && !haveSideCommand;
@@ -668,25 +739,22 @@ MainWindow::MainWindow(const Config &cfg, const QStringList &nvimArgs, QWidget *
 
     // Editor/terminal split proportions. If no saved state, seed the terminal
     // with its configured startup height.
-    if (cfg.sessionRestoreWindow && !m_session->verticalSplitterState().isEmpty()) {
+    if (m_cfg.sessionRestoreWindow && !m_session->verticalSplitterState().isEmpty()) {
         m_vsplitter->restoreState(m_session->verticalSplitterState());
     } else {
         const int h = qMax(1, height());
-        m_vsplitter->setSizes({ qMax(1, h - cfg.terminalHeight), cfg.terminalHeight });
+        m_vsplitter->setSizes({ qMax(1, h - m_cfg.terminalHeight), m_cfg.terminalHeight });
     }
 
     // Window geometry (best-effort; the window manager / Wayland compositor may
     // override size and will ignore position on Wayland). Applied before show().
-    if (cfg.sessionRestoreWindow && !m_session->windowGeometry().isEmpty()) {
+    if (m_cfg.sessionRestoreWindow && !m_session->windowGeometry().isEmpty()) {
         restoreGeometry(m_session->windowGeometry());
     }
+}
 
-    // Popupmenu is a floating child of the grid
-    m_popupmenu = new PopupmenuWidget(cfg.theme, m_grid);
-
-    // Image renderer overlay (for future vim.ui.img API)
-    m_imageRenderer = new ImageRenderer(m_grid);
-
+void MainWindow::setupNvim()
+{
     m_nvim = new NvimProcess(this);
     connect(m_nvim, &NvimProcess::redraw, m_grid, &GridWidget::handleRedraw);
     connect(m_nvim, &NvimProcess::finished, this, [this]() {
@@ -704,70 +772,79 @@ MainWindow::MainWindow(const Config &cfg, const QStringList &nvimArgs, QWidget *
     connect(m_grid, &GridWidget::gridSizeReady, this, [this](int rows, int cols) {
         resizeNvimGrid(cols, rows);
     });
-    connect(m_nvim, &NvimProcess::ready, this, [this]() {
-        // Folder open (e.g. `nvbeam .`): point both nvim's cwd and every
-        // terminal split (including any restored from the session) at the
-        // folder, overriding whatever cwd nvim/the terminals started with.
-        // Applies only to the first instance; keep_running restarts start
-        // in the default cwd until the switcher picks a project.
-        if (!m_pendingFolder.isEmpty()) {
-            m_nvim->request("nvim_set_current_dir", {m_pendingFolder});
-            m_terminal->broadcastCwd(m_pendingFolder);
-            updateTitleCwd(m_pendingFolder);
-            m_pendingFolder.clear();
+    connect(m_nvim, &NvimProcess::ready, this, &MainWindow::onNvimReady);
+}
+
+void MainWindow::onNvimReady()
+{
+    // Folder open (e.g. `nvbeam .`): point both nvim's cwd and every
+    // terminal split (including any restored from the session) at the
+    // folder, overriding whatever cwd nvim/the terminals started with.
+    // Applies only to the first instance; keep_running restarts start
+    // in the default cwd until the switcher picks a project.
+    if (!m_pendingFolder.isEmpty()) {
+        m_nvim->request("nvim_set_current_dir", {m_pendingFolder});
+        m_terminal->broadcastCwd(m_pendingFolder);
+        updateTitleCwd(m_pendingFolder);
+        m_pendingFolder.clear();
+    }
+    QTimer::singleShot(0, this, &MainWindow::attachNvimUi);
+}
+
+void MainWindow::attachNvimUi()
+{
+    int cols = m_grid->width() / m_grid->cellWidth();
+    int rows = m_grid->height() / m_grid->cellHeight();
+    if (cols < 1) cols = 80;
+    if (rows < 1) rows = 24;
+
+    QVariantMap opts;
+    opts["ext_linegrid"] = true;
+    opts["ext_hlstate"] = true;
+    opts["ext_multigrid"] = true;
+    if (m_cfg.extPopupmenu) opts["ext_popupmenu"] = true;
+    if (m_cfg.extTabline) opts["ext_tabline"] = true;
+    if (m_cfg.extMessages) opts["ext_messages"] = true;
+    m_nvim->request("nvim_ui_attach", {cols, rows, opts});
+
+    if (m_showSwitcherOnReady) {
+        m_showSwitcherOnReady = false;
+        openSwitcher();
+    }
+
+    // Register the bundled Lua helpers once per nvim instance: they
+    // define functions in a `nvbeam` table, and the poll timers call
+    // tiny `return nvbeam.*()` chunks instead of resending and
+    // recompiling whole files on every fire.
+    for (const char *script : {"statusline.lua", "bufferline.lua", "minimap.lua"}) {
+        const QString lua = loadLua(QString::fromLatin1(script));
+        if (!lua.isEmpty())
+            m_nvim->request("nvim_exec_lua", {lua, QVariantList{}});
+    }
+
+    // Autocmd-based push notifications need our RPC channel id.
+    // Re-runs on each keep_running restart; the augroups are cleared
+    // on re-registration.
+    m_nvim->request("nvim_get_api_info", {},
+                    [this](const QVariant &result) {
+        const int chan = result.toList().value(0).toInt();
+        if (chan <= 0) return;
+        // Git-event autocmd (lua/gitstatus.lua) for the statusline.
+        if (m_gitStatus) {
+            const QString lua = loadLua("gitstatus.lua");
+            if (!lua.isEmpty())
+                m_nvim->request("nvim_exec_lua", {lua, QVariantList{chan}});
         }
-        QTimer::singleShot(0, this, [this]() {
-            int cols = m_grid->width() / m_grid->cellWidth();
-            int rows = m_grid->height() / m_grid->cellHeight();
-            if (cols < 1) cols = 80;
-            if (rows < 1) rows = 24;
-
-            QVariantMap opts;
-            opts["ext_linegrid"] = true;
-            opts["ext_hlstate"] = true;
-            opts["ext_multigrid"] = true;
-            if (m_cfg.extPopupmenu) opts["ext_popupmenu"] = true;
-            if (m_cfg.extTabline) opts["ext_tabline"] = true;
-            if (m_cfg.extMessages) opts["ext_messages"] = true;
-            m_nvim->request("nvim_ui_attach", {cols, rows, opts});
-
-            if (m_showSwitcherOnReady) {
-                m_showSwitcherOnReady = false;
-                openSwitcher();
-            }
-
-            // Register the bundled Lua helpers once per nvim instance: they
-            // define functions in a `nvbeam` table, and the poll timers call
-            // tiny `return nvbeam.*()` chunks instead of resending and
-            // recompiling whole files on every fire.
-            for (const char *script : {"statusline.lua", "bufferline.lua", "minimap.lua"}) {
-                const QString lua = loadLua(QString::fromLatin1(script));
-                if (!lua.isEmpty())
-                    m_nvim->request("nvim_exec_lua", {lua, QVariantList{}});
-            }
-
-            // Autocmd-based push notifications need our RPC channel id.
-            // Re-runs on each keep_running restart; the augroups are cleared
-            // on re-registration.
-            m_nvim->request("nvim_get_api_info", {},
-                            [this](const QVariant &result) {
-                const int chan = result.toList().value(0).toInt();
-                if (chan <= 0) return;
-                // Git-event autocmd (lua/gitstatus.lua) for the statusline.
-                if (m_gitStatus) {
-                    const QString lua = loadLua("gitstatus.lua");
-                    if (!lua.isEmpty())
-                        m_nvim->request("nvim_exec_lua", {lua, QVariantList{chan}});
-                }
-                // Cwd/current-file push (lua/events.lua): replaces the old
-                // 500ms cwd poll and 2s MRU poll.
-                const QString events = loadLua("events.lua");
-                if (!events.isEmpty())
-                    m_nvim->request("nvim_exec_lua", {events, QVariantList{chan}});
-            });
-        });
+        // Cwd/current-file push (lua/events.lua): replaces the old
+        // 500ms cwd poll and 2s MRU poll.
+        const QString events = loadLua("events.lua");
+        if (!events.isEmpty())
+            m_nvim->request("nvim_exec_lua", {events, QVariantList{chan}});
     });
+}
 
+void MainWindow::connectGrid()
+{
     // Input
     connect(m_grid, &GridWidget::inputKey, this, [this](const QString &keys) {
         m_nvim->request("nvim_input", {keys});
@@ -862,15 +939,18 @@ MainWindow::MainWindow(const Config &cfg, const QStringList &nvimArgs, QWidget *
         const int rows = qMax(1, newGridHeight) / m_grid->cellHeight();
         resizeNvimGrid(cols, rows);
     });
+}
 
+void MainWindow::setupStatusPolls()
+{
     // Bufferline: refresh buffer list on each flush (throttled)
-    if (cfg.bufferline) {
+    if (m_cfg.bufferline) {
         auto *bufTimer = new QTimer(this);
         bufTimer->setSingleShot(true);
         bufTimer->setInterval(100);
         connect(bufTimer, &QTimer::timeout, this, [this]() {
             // `nvbeam and ...` guards the window between attach and helper
-            // registration (both run in the ready handler).
+            // registration (both run in attachNvimUi).
             m_nvim->request("nvim_exec_lua",
                 {QStringLiteral("return nvbeam and nvbeam.bufferline()"), QVariantList{}},
                 [this](const QVariant &result) {
@@ -887,7 +967,7 @@ MainWindow::MainWindow(const Config &cfg, const QStringList &nvimArgs, QWidget *
     }
 
     // Statusline: poll Neovim for mode, file, position, diagnostics (throttled)
-    if (cfg.extStatusline) {
+    if (m_cfg.extStatusline) {
         auto *statusTimer = new QTimer(this);
         statusTimer->setSingleShot(true);
         statusTimer->setInterval(100);
@@ -904,13 +984,16 @@ MainWindow::MainWindow(const Config &cfg, const QStringList &nvimArgs, QWidget *
             if (!statusTimer->isActive()) statusTimer->start();
         });
     }
+}
 
+void MainWindow::setupGit()
+{
     // Git segment of the statusline: push-model provider, refreshed only on
     // cwd changes (via updateTitleCwd), nvim write/DirChanged notifications
-    // (lua/gitstatus.lua, registered in the ready handler), .git changes seen
+    // (lua/gitstatus.lua, registered in attachNvimUi), .git changes seen
     // by GitStatus's own watcher, and window activation (see eventFilter).
     // No polling.
-    if (cfg.extStatusline && cfg.uiGitStatus) {
+    if (m_cfg.extStatusline && m_cfg.uiGitStatus) {
         m_gitStatus = new GitStatus(this);
         connect(m_gitStatus, &GitStatus::changed,
                 m_statusline, &StatuslineWidget::updateGit);
@@ -944,8 +1027,8 @@ MainWindow::MainWindow(const Config &cfg, const QStringList &nvimArgs, QWidget *
         // git command for it.
         // Highlighted with the focus-border blue, not the green accent: it
         // keeps the branch picker visually distinct from the project switcher.
-        m_branchSwitcher = new BranchSwitcherWidget(cfg.theme, cfg.focusBorderColor, cfg.branchSwitcherFont,
-                                                    cfg.branchSwitcherFontSize, this);
+        m_branchSwitcher = new BranchSwitcherWidget(m_cfg.theme, m_cfg.focusBorderColor, m_cfg.branchSwitcherFont,
+                                                    m_cfg.branchSwitcherFontSize, this);
         m_statusline->setGitSegmentClickable(true);
         connect(m_statusline, &StatuslineWidget::gitSegmentClicked,
                 this, &MainWindow::toggleBranchSwitcher);
@@ -968,84 +1051,88 @@ MainWindow::MainWindow(const Config &cfg, const QStringList &nvimArgs, QWidget *
                 m_nvim->request("nvim_command", {QStringLiteral("checktime")});
         });
     }
+}
 
+void MainWindow::setupMinimapPolls()
+{
     // Minimap, two-tier: a cheap viewport-only poll per flush keeps the
     // scroll/cursor overlay live, while the expensive content rebuild (a full
     // synchronous treesitter scan inside nvim) is debounced to run once after
     // edits settle. Previously the scan ran up to 50x/s while typing. Both
     // tiers no-op while the minimap is hidden.
-    {
-        m_minimapScanTimer = new QTimer(this);
-        m_minimapScanTimer->setSingleShot(true);
-        m_minimapScanTimer->setInterval(300);
-        connect(m_minimapScanTimer, &QTimer::timeout, this, [this]() {
-            if (!m_minimap->isVisible()) return;
-            m_nvim->request("nvim_exec_lua",
-                {QStringLiteral("return nvbeam and nvbeam.minimap_scan()"), QVariantList{}},
-                [this](const QVariant &result) {
-                QVariantMap data = result.toMap();
-                qCDebug(nbMinimap) << "scan: empty" << data.isEmpty()
-                                   << "lines" << data["lines"].toList().size()
-                                   << "tick" << data["tick"].toInt();
-                if (data.isEmpty()) return;
-                int tick   = data["tick"].toInt();
-                int total  = data["total"].toInt();
-                int top    = data["top"].toInt() - 1;
-                int bot    = data["bot"].toInt();
-                int cursor = data["cursor"].toInt() - 1;
-                // Only "lock in" this tick once the scan covered the whole capped
-                // span (max 2000 lines, matching minimap.lua). This prevents a
-                // partial scan from suppressing future refreshes via the tick gate.
-                int scanned = data["scanned"].toInt();
-                if (scanned >= qMin(total, 2000))
-                    m_minimapLastTick = tick;
-                QVariantList hlLines = data["lines"].toList();
-                QVector<MinimapLine> lines;
-                lines.reserve(hlLines.size());
-                for (const auto &lineVar : hlLines) {
-                    MinimapLine ml;
-                    QVariantList cols = lineVar.toList();
-                    ml.colors.reserve(cols.size());
-                    for (const auto &colVar : cols) {
-                        QString hex = colVar.toString();
-                        ml.colors.append(hex.isEmpty() ? QColor(0x56, 0x5f, 0x89) : QColor(hex));
-                    }
-                    lines.append(ml);
+    m_minimapScanTimer = new QTimer(this);
+    m_minimapScanTimer->setSingleShot(true);
+    m_minimapScanTimer->setInterval(300);
+    connect(m_minimapScanTimer, &QTimer::timeout, this, [this]() {
+        if (!m_minimap->isVisible()) return;
+        m_nvim->request("nvim_exec_lua",
+            {QStringLiteral("return nvbeam and nvbeam.minimap_scan()"), QVariantList{}},
+            [this](const QVariant &result) {
+            QVariantMap data = result.toMap();
+            qCDebug(nbMinimap) << "scan: empty" << data.isEmpty()
+                               << "lines" << data["lines"].toList().size()
+                               << "tick" << data["tick"].toInt();
+            if (data.isEmpty()) return;
+            int tick   = data["tick"].toInt();
+            int total  = data["total"].toInt();
+            int top    = data["top"].toInt() - 1;
+            int bot    = data["bot"].toInt();
+            int cursor = data["cursor"].toInt() - 1;
+            // Only "lock in" this tick once the scan covered the whole capped
+            // span (max 2000 lines, matching minimap.lua). This prevents a
+            // partial scan from suppressing future refreshes via the tick gate.
+            int scanned = data["scanned"].toInt();
+            if (scanned >= qMin(total, 2000))
+                m_minimapLastTick = tick;
+            QVariantList hlLines = data["lines"].toList();
+            QVector<MinimapLine> lines;
+            lines.reserve(hlLines.size());
+            for (const auto &lineVar : hlLines) {
+                MinimapLine ml;
+                QVariantList cols = lineVar.toList();
+                ml.colors.reserve(cols.size());
+                for (const auto &colVar : cols) {
+                    QString hex = colVar.toString();
+                    ml.colors.append(hex.isEmpty() ? QColor(0x56, 0x5f, 0x89) : QColor(hex));
                 }
-                m_minimap->updateContent(lines, total, top, bot - top, cursor);
-            });
+                lines.append(ml);
+            }
+            m_minimap->updateContent(lines, total, top, bot - top, cursor);
         });
+    });
 
-        m_minimapViewTimer = new QTimer(this);
-        m_minimapViewTimer->setSingleShot(true);
-        m_minimapViewTimer->setInterval(20);
-        connect(m_minimapViewTimer, &QTimer::timeout, this, [this]() {
-            if (!m_minimap->isVisible()) return;
-            m_nvim->request("nvim_exec_lua",
-                {QStringLiteral("return nvbeam and nvbeam.minimap_view()"), QVariantList{}},
-                [this](const QVariant &result) {
-                QVariantMap data = result.toMap();
-                qCDebug(nbMinimap) << "view: empty" << data.isEmpty()
-                                   << "tick" << data["tick"].toInt()
-                                   << "last" << m_minimapLastTick;
-                if (data.isEmpty()) return;
-                int top    = data["top"].toInt() - 1;
-                int bot    = data["bot"].toInt();
-                int cursor = data["cursor"].toInt() - 1;
-                m_minimap->setViewport(top, bot - top, cursor);
-                // Content changed: (re)start the scan debounce, so the rebuild
-                // runs once, shortly after the last change.
-                if (data["tick"].toInt() != m_minimapLastTick)
-                    m_minimapScanTimer->start();
-            });
+    m_minimapViewTimer = new QTimer(this);
+    m_minimapViewTimer->setSingleShot(true);
+    m_minimapViewTimer->setInterval(20);
+    connect(m_minimapViewTimer, &QTimer::timeout, this, [this]() {
+        if (!m_minimap->isVisible()) return;
+        m_nvim->request("nvim_exec_lua",
+            {QStringLiteral("return nvbeam and nvbeam.minimap_view()"), QVariantList{}},
+            [this](const QVariant &result) {
+            QVariantMap data = result.toMap();
+            qCDebug(nbMinimap) << "view: empty" << data.isEmpty()
+                               << "tick" << data["tick"].toInt()
+                               << "last" << m_minimapLastTick;
+            if (data.isEmpty()) return;
+            int top    = data["top"].toInt() - 1;
+            int bot    = data["bot"].toInt();
+            int cursor = data["cursor"].toInt() - 1;
+            m_minimap->setViewport(top, bot - top, cursor);
+            // Content changed: (re)start the scan debounce, so the rebuild
+            // runs once, shortly after the last change.
+            if (data["tick"].toInt() != m_minimapLastTick)
+                m_minimapScanTimer->start();
         });
-        connect(m_grid, &GridWidget::flushed, m_minimapViewTimer, [this]() {
-            if (!m_minimapViewTimer->isActive()) m_minimapViewTimer->start();
-        });
-    }
+    });
+    connect(m_grid, &GridWidget::flushed, m_minimapViewTimer, [this]() {
+        if (!m_minimapViewTimer->isActive()) m_minimapViewTimer->start();
+    });
+}
 
+void MainWindow::setupCwdTracking()
+{
     // Cwd and current-file tracking is push-based: lua/events.lua (registered
-    // in the ready handler) notifies on DirChanged/BufEnter plus once at
+    // in attachNvimUi) notifies on DirChanged/BufEnter plus once at
     // registration, so nothing polls while nvim is idle. Feeds terminal
     // follow-cwd, the window title and the switcher's recently-used list.
     connect(m_nvim, &NvimProcess::notification, this,
@@ -1076,10 +1163,13 @@ MainWindow::MainWindow(const Config &cfg, const QStringList &nvimArgs, QWidget *
             }
         }
     });
+}
 
+void MainWindow::setupSwitcher()
+{
     // Project switcher overlay (pinned projects + recent folders/files).
-    m_switcher = new SwitcherWidget(cfg.theme, this);
-    m_switcher->setPathLimits({cfg.switcherPathMaxDepth, cfg.switcherPathMaxEntries});
+    m_switcher = new SwitcherWidget(m_cfg.theme, this);
+    m_switcher->setPathLimits({m_cfg.switcherPathMaxDepth, m_cfg.switcherPathMaxEntries});
     connect(m_switcher, &SwitcherWidget::itemSelected, this,
             &MainWindow::applySwitcherSelection);
     connect(m_switcher, &SwitcherWidget::dismissed, this,
@@ -1096,19 +1186,6 @@ MainWindow::MainWindow(const Config &cfg, const QStringList &nvimArgs, QWidget *
         else
             openSwitcher();
     });
-
-    m_nvim->start(nvimArgs);
-
-    // Ctrl+Tab cycles focus through the editor grid and each terminal split.
-    // It is caught by an application-level event filter because both the grid
-    // (GridWidget::event) and QTermWidget consume Tab before a QShortcut would
-    // see it.
-    qApp->installEventFilter(this);
-
-    // Focus the editor grid on startup rather than the terminal. The terminal
-    // panel grabs focus in its showEvent when started expanded, so defer this
-    // until the event loop has processed those show events.
-    QTimer::singleShot(0, this, [this]() { m_grid->setFocus(); });
 }
 
 MainWindow::~MainWindow()
