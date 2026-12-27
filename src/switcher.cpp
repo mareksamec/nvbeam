@@ -173,18 +173,6 @@ SwitcherWidget::SwitcherWidget(const Theme &theme, QWidget *parent)
     : QFrame(parent)
 {
     setObjectName("nbSwitcher");
-    setStyleSheet(QStringLiteral(
-        "QFrame#nbSwitcher { background: %2; border: 1px solid %5; border-radius: 6px; }"
-        "QLineEdit { background: %3; color: %4; border: 1px solid %5; "
-        "border-radius: 4px; padding: 6px 8px; font-size: 12pt; }"
-        "QLineEdit:focus { border-color: %1; }"
-        "QListWidget { background: transparent; color: %6; border: none; font-size: 10pt; }"
-        "QListWidget::item { padding: 5px 8px; border-radius: 4px; }"
-        "QListWidget::item:selected { background: %7; color: %1; }"
-        "QLabel#nbSwitcherStatus { color: %8; font-size: 9pt; }")
-            .arg(theme.accent.name(), theme.background.name(), theme.surface.name(),
-                 theme.text.name(), theme.border.name(), theme.subtext.name(),
-                 theme.selection.name(), theme.dim.name()));
 
     auto *layout = new QVBoxLayout(this);
     layout->setContentsMargins(10, 10, 10, 10);
@@ -198,13 +186,12 @@ SwitcherWidget::SwitcherWidget(const Theme &theme, QWidget *parent)
     // Folder button at the right edge of the input. QLineEdit's action buttons
     // take no focus, so a click keeps focus in the input and does not trip the
     // focus-loss dismiss below.
-    m_newFolderAction = m_input->addAction(newFolderIcon(theme.subtext),
-                                           QLineEdit::TrailingPosition);
+    m_newFolderAction = m_input->addAction(QIcon(), QLineEdit::TrailingPosition);
     m_newFolderAction->setToolTip(QStringLiteral("New folder (Ctrl+N)"));
     connect(m_newFolderAction, &QAction::triggered, this, &SwitcherWidget::newFolder);
     // Browse button next to it: the file dialog (Ctrl+O). Folders have their
     // own key (Ctrl+Shift+O), since one native dialog cannot pick both.
-    m_browseAction = m_input->addAction(browseIcon(theme.subtext), QLineEdit::TrailingPosition);
+    m_browseAction = m_input->addAction(QIcon(), QLineEdit::TrailingPosition);
     m_browseAction->setToolTip(QStringLiteral("Browse files (Ctrl+O) · folders (Ctrl+Shift+O)"));
     connect(m_browseAction, &QAction::triggered, this, [this]() { browse(false); });
 
@@ -235,8 +222,28 @@ SwitcherWidget::SwitcherWidget(const Theme &theme, QWidget *parent)
 
     connect(m_input, &QLineEdit::textChanged, this, &SwitcherWidget::refilter);
 
+    setTheme(theme);
+
     parent->installEventFilter(this); // recenter on parent resizes
     hide();
+}
+
+void SwitcherWidget::setTheme(const Theme &theme)
+{
+    setStyleSheet(QStringLiteral(
+        "QFrame#nbSwitcher { background: %2; border: 1px solid %5; border-radius: 6px; }"
+        "QLineEdit { background: %3; color: %4; border: 1px solid %5; "
+        "border-radius: 4px; padding: 6px 8px; font-size: 12pt; }"
+        "QLineEdit:focus { border-color: %1; }"
+        "QListWidget { background: transparent; color: %6; border: none; font-size: 10pt; }"
+        "QListWidget::item { padding: 5px 8px; border-radius: 4px; }"
+        "QListWidget::item:selected { background: %7; color: %1; }"
+        "QLabel#nbSwitcherStatus { color: %8; font-size: 9pt; }")
+            .arg(theme.accent.name(), theme.background.name(), theme.surface.name(),
+                 theme.text.name(), theme.border.name(), theme.subtext.name(),
+                 theme.selection.name(), theme.dim.name()));
+    m_newFolderAction->setIcon(newFolderIcon(theme.subtext));
+    m_browseAction->setIcon(browseIcon(theme.subtext));
 }
 
 void SwitcherWidget::open(const QList<SwitcherItem> &items, const QString &baseDir)

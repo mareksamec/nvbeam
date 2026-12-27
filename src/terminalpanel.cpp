@@ -1,9 +1,12 @@
 #include "terminalpanel.h"
+#include "uiwidgets.h"
 #include "shortcuts.h"
 #include "terminalkeys.h"
 
 #include "colorscheme.h"
 
+#include <QCryptographicHash>
+#include <QDateTime>
 #include <QShowEvent>
 #include <QVBoxLayout>
 #include <QDesktopServices>
@@ -166,24 +169,10 @@ TerminalPanel::TerminalPanel(const TerminalConfig &cfg, QWidget *parent)
     layout->setContentsMargins(0, 0, 0, 0);
     layout->setSpacing(0);
 
-    // The panel chrome (toolbar, splitter, this widget) matches the terminal
-    // color scheme's background so that any area the terminal display does
-    // not cover (margins, resize gaps) blends in instead of showing through
-    // as black bands under non-black schemes.
-    const QString bg = panelBackgroundColor().name();
-    const QString buttons = blendColors(panelBackgroundColor(), panelForegroundColor(),
-                                        kButtonTextFraction).name();
-    const QString line = blendColors(panelBackgroundColor(), panelForegroundColor(),
-                                     kLineFraction).name();
-
     // Toolbar with terminal actions
-    m_toolbar = new QToolBar(this);
+    m_toolbar = new PanelToolBar(this);
     m_toolbar->setIconSize(QSize(16, 16));
     m_toolbar->setMovable(false);
-    m_toolbar->setStyleSheet(QStringLiteral(
-        "QToolBar { background: %1; border: none; spacing: 4px; }"
-        "QToolButton { color: %2; background: transparent; border: none; padding: 2px 6px; }"
-        "QToolButton:hover { background: %3; border-radius: 3px; }").arg(bg, buttons, line));
 
     auto *addAct = m_toolbar->addAction("+", this, &TerminalPanel::addTerminal);
     addAct->setToolTip(Shortcuts::hint(QStringLiteral("New terminal"),
@@ -223,14 +212,10 @@ TerminalPanel::TerminalPanel(const TerminalConfig &cfg, QWidget *parent)
     // panel may run several agents at once (one split per side_command), and
     // reading them next to each other is what the layout is for.
     m_splitter = new QSplitter(Qt::Horizontal, this);
-    m_splitter->setStyleSheet(QStringLiteral(
-        "QSplitter { background: %1; }"
-        "QSplitter::handle { background: %2; width: 2px; height: 2px; }").arg(bg, line));
     layout->addWidget(m_splitter, 1);
 
-    setStyleSheet(QStringLiteral("background: %1; border-%2: 1px solid %3;")
-                      .arg(bg, m_cfg.sidePanel ? QStringLiteral("left") : QStringLiteral("top"),
-                           line));
+    applyPanelStyle();
+
     // Resizable: enforce a sensible minimum rather than a fixed size so the
     // user can drag the surrounding splitter. The initial size is applied by
     // MainWindow via the splitter's sizes.
@@ -248,6 +233,29 @@ TerminalPanel::TerminalPanel(const TerminalConfig &cfg, QWidget *parent)
         for (const QString &command : std::as_const(m_cfg.execCommands))
             openSplit(command);
     }
+}
+
+void TerminalPanel::applyPanelStyle()
+{
+    // The panel chrome (toolbar, splitter, this widget) matches the terminal
+    // color scheme's background so that any area the terminal display does
+    // not cover (margins, resize gaps) blends in instead of showing through
+    // as black bands under non-black schemes.
+    const QString bg = panelBackgroundColor().name();
+    const QString buttons = blendColors(panelBackgroundColor(), panelForegroundColor(),
+                                        kButtonTextFraction).name();
+    const QString line = blendColors(panelBackgroundColor(), panelForegroundColor(),
+                                     kLineFraction).name();
+    m_toolbar->setStyleSheet(QStringLiteral(
+        "QToolBar { background: %1; border: none; spacing: 4px; }"
+        "QToolButton { color: %2; background: transparent; border: none; padding: 2px 6px; }"
+        "QToolButton:hover { background: %3; border-radius: 3px; }").arg(bg, buttons, line));
+    m_splitter->setStyleSheet(QStringLiteral(
+        "QSplitter { background: %1; }"
+        "QSplitter::handle { background: %2; width: 2px; height: 2px; }").arg(bg, line));
+    setStyleSheet(QStringLiteral("background: %1; border-%2: 1px solid %3;")
+                      .arg(bg, m_cfg.sidePanel ? QStringLiteral("left") : QStringLiteral("top"),
+                           line));
 }
 
 QColor TerminalPanel::panelBackgroundColor() const
@@ -678,6 +686,17 @@ void TerminalPanel::applyLiveConfig(const TerminalConfig &cfg)
     m_cfg.rightClickPaste = cfg.rightClickPaste;
     m_cfg.copyOnSelect = cfg.copyOnSelect;
     m_cfg.refreshPromptOnGitChange = cfg.refreshPromptOnGitChange;
+    m_cfg.focusBorderColor = cfg.focusBorderColor;
+    const bool colorsChanged = m_cfg.colorScheme != cfg.colorScheme
+                               || m_cfg.foreground != cfg.foreground
+                               || m_cfg.background != cfg.background;
+    if (colorsChanged) {
+        m_cfg.colorScheme = cfg.colorScheme;
+        m_cfg.foreground = cfg.foreground;
+        m_cfg.background = cfg.background;
+        m_schemeResolved.clear();
+        applyPanelStyle();
+    }
 #ifdef NVBEAM_HAS_TERMINAL
     // Only touch the terminals for a real change: a new history size clears the
     // selection, a new font resizes the shell.
@@ -689,7 +708,15 @@ void TerminalPanel::applyLiveConfig(const TerminalConfig &cfg)
             term->setHistorySize(cfg.scrollback);
         if (cfg.wordCharacters != m_cfg.wordCharacters)
             term->setWordCharacters(cfg.wordCharacters);
+        if (colorsChanged)
+            term->setColorScheme(effectiveColorScheme());
     }
+    QTermWidget *focused = nullptr;
+    for (auto *term : m_terminals) {
+        if (term->isAncestorOf(QApplication::focusWidget()))
+            focused = term;
+    }
+    updateFocusHighlight(focused);
 #endif
     m_cfg.scrollback = cfg.scrollback;
     m_cfg.wordCharacters = cfg.wordCharacters;
@@ -732,8 +759,22 @@ QString TerminalPanel::effectiveColorScheme()
     const QString outDir = QStandardPaths::writableLocation(QStandardPaths::CacheLocation);
     if (!QDir().mkpath(outDir))
         return m_schemeResolved;
-    const QString outPath = outDir + QStringLiteral("/custom.colorscheme");
+    // qtermwidget loads a scheme name once and keeps it, so every combination
+    // gets a name of its own; otherwise a changed colour would not show.
+    const QByteArray key = QStringList{m_cfg.colorScheme, m_cfg.foreground, m_cfg.background}
+                               .join(QLatin1Char('|')).toUtf8();
+    const QString outPath = outDir + QStringLiteral("/custom-%1.colorscheme")
+        .arg(QString::fromLatin1(QCryptographicHash::hash(key, QCryptographicHash::Md5).toHex()));
     QFile::remove(outPath);
+    // Drop the files of earlier combinations. A day's grace, because another
+    // nvbeam may have just written one that it has not loaded yet.
+    const QDateTime dayAgo = QDateTime::currentDateTime().addDays(-1);
+    const auto oldFiles = QDir(outDir).entryInfoList({QStringLiteral("custom*.colorscheme")},
+                                                     QDir::Files);
+    for (const QFileInfo &old : oldFiles) {
+        if (old.lastModified() < dayAgo)
+            QFile::remove(old.filePath());
+    }
     if (!basePath.isEmpty() && !QFile::copy(basePath, outPath)) {
         qWarning() << "Failed to write" << outPath << "- foreground/background overrides ignored";
         return m_schemeResolved;

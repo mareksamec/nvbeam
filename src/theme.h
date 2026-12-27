@@ -37,6 +37,8 @@ struct Theme {
     QColor gitUntracked;    // untracked files in the git tooltip
 
     QString terminalScheme; // terminal colour scheme used when none is set
+
+    bool operator==(const Theme &) const = default;
 };
 
 /// The name of the theme nvbeam uses when [ui] theme is not set.

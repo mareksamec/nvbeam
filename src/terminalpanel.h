@@ -104,7 +104,7 @@ public:
     void changeFontSize(int delta);
 
     /// Take over the options that can change while shells are running: font,
-    /// scrollback, word characters, copy/paste and cwd behavior. The rest of
+    /// colours, scrollback, word characters, copy/paste and cwd behavior. The rest of
     /// cfg is ignored. A zoomed font size survives unless the configured size
     /// itself changed.
     void applyLiveConfig(const TerminalConfig &cfg);
@@ -184,6 +184,9 @@ private:
     /// button, hover and border shades are mixed from it and the background,
     /// so a light scheme gets a light panel without colors of its own.
     QColor panelForegroundColor() const;
+
+    /// Style sheets of the panel chrome, from the colours above.
+    void applyPanelStyle();
 
     /// Add a split running `command` (empty = plain shell) and give every
     /// split an equal share of the panel again.

@@ -21,7 +21,7 @@ private slots:
     void everyOptionIsListed();
     void liveOptionsAreTakenOver();
     void otherOptionsKeepTheRunningValue();
-    void aNewThemeDoesNotListTheColorsItBrings();
+    void aNewThemeBringsItsColors();
 
     void aBrokenFileIsRefused();
     void aMissingFileIsRefusedAndNotCreated();
@@ -99,7 +99,7 @@ void TestConfigReload::otherOptionsKeepTheRunningValue()
     QCOMPARE(changes.nextStart, (QStringList{"[terminal] shell", "[ui] ext_messages"}));
 }
 
-void TestConfigReload::aNewThemeDoesNotListTheColorsItBrings()
+void TestConfigReload::aNewThemeBringsItsColors()
 {
     write("a.toml", "");
     write("b.toml", "[ui]\ntheme = \"catppuccin-latte\"\n");
@@ -107,9 +107,10 @@ void TestConfigReload::aNewThemeDoesNotListTheColorsItBrings()
     const Config loaded = Config::load(file("b.toml"));
     QVERIFY(running.mouseSelectionColor != loaded.mouseSelectionColor);
     const ConfigChanges changes = takeLiveOptions(running, loaded);
-    QCOMPARE(changes.nextStart, QStringList{"[ui] theme"});
-    // Live on its own, but not half of a theme.
-    QCOMPARE(changes.config.mouseSelectionColor, running.mouseSelectionColor);
+    QVERIFY(changes.nextStart.isEmpty());
+    QVERIFY(changes.config.theme == loaded.theme);
+    QCOMPARE(changes.config.mouseSelectionColor, loaded.mouseSelectionColor);
+    QCOMPARE(changes.config.terminalColorScheme, loaded.terminalColorScheme);
 }
 
 void TestConfigReload::aBrokenFileIsRefused()

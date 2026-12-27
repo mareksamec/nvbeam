@@ -12,6 +12,7 @@
 #include <QPlainTextEdit>
 #include <QPushButton>
 #include <QScrollBar>
+#include <QTextBlock>
 #include <QTime>
 
 // --- PopupmenuWidget ---
@@ -23,17 +24,22 @@ PopupmenuWidget::PopupmenuWidget(const Theme &theme, QWidget *parent)
     layout->setContentsMargins(0, 0, 0, 0);
     m_list = new QListWidget(this);
     m_list->setFocusPolicy(Qt::NoFocus);
+    m_list->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
+    m_list->setVerticalScrollBarPolicy(Qt::ScrollBarAsNeeded);
+    layout->addWidget(m_list);
+    setFocusPolicy(Qt::NoFocus);
+    setTheme(theme);
+    setVisible(false);
+}
+
+void PopupmenuWidget::setTheme(const Theme &theme)
+{
     m_list->setStyleSheet(QString(
         "QListWidget { background-color: %2; color: %3; border: 1px solid %1; "
         "font-family: monospace; font-size: 10pt; border-radius: 4px; }"
         "QListWidget::item { padding: 2px 8px; }"
         "QListWidget::item:selected { background-color: %1; color: %2; }"
     ).arg(theme.accent.name(), theme.background.name(), theme.text.name()));
-    m_list->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
-    m_list->setVerticalScrollBarPolicy(Qt::ScrollBarAsNeeded);
-    layout->addWidget(m_list);
-    setFocusPolicy(Qt::NoFocus);
-    setVisible(false);
 }
 
 void PopupmenuWidget::show(const QVariantList &items, int selected, int row, int col,
@@ -87,16 +93,8 @@ void PopupmenuWidget::hidePopup()
 
 TablineWidget::TablineWidget(const Theme &theme, QWidget *parent)
     : QTabBar(parent)
-    , m_theme(theme)
 {
-    setStyleSheet(QString(
-        "QTabBar { background: %2; border-bottom: 1px solid %3; }"
-        "QTabBar::tab { background: %2; color: %4; padding: 6px 16px; "
-        "border: none; border-bottom: 2px solid transparent; margin-right: 1px; }"
-        "QTabBar::tab:selected { color: %1; border-bottom: 2px solid %1; }"
-        "QTabBar::tab:hover { color: %5; }"
-    ).arg(theme.accent.name(), theme.background.name(), theme.border.name(),
-          theme.subtext.name(), theme.text.name()));
+    setTheme(theme);
     setExpanding(false);
     setVisible(false);
 
@@ -113,6 +111,19 @@ TablineWidget::TablineWidget(const Theme &theme, QWidget *parent)
                 emit tabSelected(m_tabIds[idx]);
         }
     });
+}
+
+void TablineWidget::setTheme(const Theme &theme)
+{
+    m_theme = theme;
+    setStyleSheet(QString(
+        "QTabBar { background: %2; border-bottom: 1px solid %3; }"
+        "QTabBar::tab { background: %2; color: %4; padding: 6px 16px; "
+        "border: none; border-bottom: 2px solid transparent; margin-right: 1px; }"
+        "QTabBar::tab:selected { color: %1; border-bottom: 2px solid %1; }"
+        "QTabBar::tab:hover { color: %5; }"
+    ).arg(theme.accent.name(), theme.background.name(), theme.border.name(),
+          theme.subtext.name(), theme.text.name()));
 }
 
 void TablineWidget::update(int curtab, const QVariantList &tabs)
@@ -214,20 +225,26 @@ void TablineWidget::showContextMenu(const QPoint &pos)
 
 CmdlineWidget::CmdlineWidget(const Theme &theme, QWidget *parent)
     : QWidget(parent)
-    , m_accent(theme.accent.name())
-    , m_onAccent(theme.background.name())
 {
     auto *layout = new QHBoxLayout(this);
     layout->setContentsMargins(12, 4, 12, 4);
     m_label = new QLabel(this);
     m_label->setTextFormat(Qt::RichText);
-    m_label->setStyleSheet(QStringLiteral("color: %1; font-family: monospace; font-size: 10pt;")
-                               .arg(theme.text.name()));
     layout->addWidget(m_label, 1);
     setAttribute(Qt::WA_StyledBackground);
-    setStyleSheet(QStringLiteral("background-color: %1;").arg(theme.background.name()));
+    setTheme(theme);
     setFixedHeight(26);
     setVisible(false);
+}
+
+void CmdlineWidget::setTheme(const Theme &theme)
+{
+    m_accent = theme.accent.name();
+    m_onAccent = theme.background.name();
+    m_label->setStyleSheet(QStringLiteral("color: %1; font-family: monospace; font-size: 10pt;")
+                               .arg(theme.text.name()));
+    setStyleSheet(QStringLiteral("background-color: %1;").arg(theme.background.name()));
+    render(); // the block cursor's colours are part of the text
 }
 
 void CmdlineWidget::showCmdline(const QVariantList &content, int pos, const QString &firstc,
@@ -344,9 +361,22 @@ protected:
 
 } // namespace
 
+void PanelToolBar::changeEvent(QEvent *event)
+{
+    const QMargins margins = layout()->contentsMargins();
+    const int spacing = layout()->spacing();
+    QToolBar::changeEvent(event);
+    if (event->type() == QEvent::StyleChange) {
+        layout()->setContentsMargins(margins);
+        layout()->setSpacing(spacing);
+    }
+}
+
+/// Text format property holding a MessageWidget::LogRole.
+static constexpr int kLogRoleProperty = QTextFormat::UserProperty + 1;
+
 MessageWidget::MessageWidget(const Theme &theme, QWidget *parent)
     : QWidget(parent)
-    , m_theme(theme)
 {
     auto *layout = new QVBoxLayout(this);
     layout->setContentsMargins(0, 0, 0, 0);
@@ -363,16 +393,10 @@ MessageWidget::MessageWidget(const Theme &theme, QWidget *parent)
     m_toggle->setFlat(true);
     m_toggle->setCursor(Qt::PointingHandCursor);
     m_toggle->setFocusPolicy(Qt::NoFocus);
-    m_toggle->setStyleSheet(QStringLiteral(
-        "QPushButton { color: %1; background: transparent; border: none; "
-        "font-family: monospace; font-size: 9pt; padding: 0 4px; text-align: left; }"
-        "QPushButton:hover { color: %2; }").arg(theme.subtext.name(), theme.text.name()));
     headerLayout->addWidget(m_toggle);
     headerLayout->addStretch(1);
 
     m_modeLabel = new QLabel(header);
-    m_modeLabel->setStyleSheet(QString("color: %1; font-family: monospace; font-size: 10pt;")
-                                   .arg(theme.accent.name()));
     headerLayout->addWidget(m_modeLabel);
 
     m_hideButton = new QPushButton(QStringLiteral("✕"), header);
@@ -380,10 +404,6 @@ MessageWidget::MessageWidget(const Theme &theme, QWidget *parent)
     m_hideButton->setCursor(Qt::PointingHandCursor);
     m_hideButton->setFocusPolicy(Qt::NoFocus);
     m_hideButton->setToolTip(QStringLiteral("Hide messages panel (Ctrl+Shift+M to restore)"));
-    m_hideButton->setStyleSheet(QStringLiteral(
-        "QPushButton { color: %1; background: transparent; border: none; "
-        "font-family: monospace; font-size: 9pt; padding: 0 4px; }"
-        "QPushButton:hover { color: %2; }").arg(theme.subtext.name(), theme.error.name()));
     connect(m_hideButton, &QPushButton::clicked, this, &MessageWidget::hidePanel);
     headerLayout->addWidget(m_hideButton);
     layout->addWidget(header);
@@ -393,13 +413,9 @@ MessageWidget::MessageWidget(const Theme &theme, QWidget *parent)
     m_log->setFont(logFont);
     // Cap history so a chatty plugin cannot grow the document unbounded.
     m_log->setMaximumBlockCount(1000);
-    m_log->setStyleSheet(QString(
-        "QPlainTextEdit { background-color: %2; color: %3; "
-        "selection-background-color: %1; selection-color: %2; }")
-            .arg(theme.accent.name(), theme.background.name(), theme.text.name()));
     layout->addWidget(m_log);
 
-    setStyleSheet(QStringLiteral("background-color: %1;").arg(theme.background.name()));
+    setTheme(theme);
 
     connect(m_toggle, &QPushButton::toggled, this, [this](bool on) {
         m_expanded = on;
@@ -408,6 +424,61 @@ MessageWidget::MessageWidget(const Theme &theme, QWidget *parent)
         applyHeight();
     });
     applyHeight();
+}
+
+void MessageWidget::setTheme(const Theme &theme)
+{
+    m_theme = theme;
+    m_toggle->setStyleSheet(QStringLiteral(
+        "QPushButton { color: %1; background: transparent; border: none; "
+        "font-family: monospace; font-size: 9pt; padding: 0 4px; text-align: left; }"
+        "QPushButton:hover { color: %2; }").arg(theme.subtext.name(), theme.text.name()));
+    m_modeLabel->setStyleSheet(QString("color: %1; font-family: monospace; font-size: 10pt;")
+                                   .arg(theme.accent.name()));
+    m_hideButton->setStyleSheet(QStringLiteral(
+        "QPushButton { color: %1; background: transparent; border: none; "
+        "font-family: monospace; font-size: 9pt; padding: 0 4px; }"
+        "QPushButton:hover { color: %2; }").arg(theme.subtext.name(), theme.error.name()));
+    m_log->setStyleSheet(QString(
+        "QPlainTextEdit { background-color: %2; color: %3; "
+        "selection-background-color: %1; selection-color: %2; }")
+            .arg(theme.accent.name(), theme.background.name(), theme.text.name()));
+    setStyleSheet(QStringLiteral("background-color: %1;").arg(theme.background.name()));
+
+    // Messages keep their own colours, which were picked for the old theme and
+    // can be unreadable on the new background. Collected first: changing the
+    // format while walking the fragments would invalidate the iterators.
+    struct Piece { int pos; int length; LogRole role; };
+    QList<Piece> pieces;
+    for (QTextBlock block = m_log->document()->begin(); block.isValid(); block = block.next()) {
+        for (auto it = block.begin(); !it.atEnd(); ++it) {
+            const QTextFragment fragment = it.fragment();
+            const QVariant role = fragment.charFormat().property(kLogRoleProperty);
+            if (role.isValid())
+                pieces.append({fragment.position(), fragment.length(), LogRole(role.toInt())});
+        }
+    }
+    for (const Piece &piece : pieces) {
+        QTextCursor cur(m_log->document());
+        cur.setPosition(piece.pos);
+        cur.setPosition(piece.pos + piece.length, QTextCursor::KeepAnchor);
+        cur.setCharFormat(logFormat(piece.role));
+    }
+}
+
+QTextCharFormat MessageWidget::logFormat(LogRole role) const
+{
+    QColor color = m_theme.text;
+    switch (role) {
+    case LogRole::Text:    break;
+    case LogRole::Stamp:   color = m_theme.dim; break;
+    case LogRole::Warning: color = m_theme.warning; break;
+    case LogRole::Error:   color = m_theme.error; break;
+    }
+    QTextCharFormat format;
+    format.setForeground(color);
+    format.setProperty(kLogRoleProperty, int(role));
+    return format;
 }
 
 void MessageWidget::focusLog()
@@ -465,6 +536,14 @@ void MessageWidget::applyHeight()
     sb->setValue(sb->maximum());
 }
 
+void MessageWidget::showText(const QString &kind, const QString &text)
+{
+    // append(), not a braced list: nested braces would collapse into one list.
+    QVariantList content;
+    content.append(QVariant(QVariantList{0, text}));
+    showMsg(kind, content, false);
+}
+
 void MessageWidget::showMsg(const QString &kind, const QVariantList &content, bool replaceLast)
 {
     // Fires on every n/N/incsearch step; pure noise in a persistent log.
@@ -484,9 +563,9 @@ void MessageWidget::showMsg(const QString &kind, const QVariantList &content, bo
     static const QSet<QString> errorKinds = {
         QStringLiteral("emsg"), QStringLiteral("echoerr"), QStringLiteral("lua_error"),
         QStringLiteral("rpc_error"), QStringLiteral("shell_err")};
-    QColor color = m_theme.text;
-    if (errorKinds.contains(kind)) color = m_theme.error;
-    else if (kind == QLatin1String("wmsg")) color = m_theme.warning;
+    LogRole role = LogRole::Text;
+    if (errorKinds.contains(kind)) role = LogRole::Error;
+    else if (kind == QLatin1String("wmsg")) role = LogRole::Warning;
 
     QScrollBar *sb = m_log->verticalScrollBar();
     const bool atBottom = sb->value() >= sb->maximum();
@@ -500,13 +579,9 @@ void MessageWidget::showMsg(const QString &kind, const QVariantList &content, bo
     m_lastMsgPos = cur.position();
     if (cur.position() > 0) cur.insertBlock();
 
-    QTextCharFormat stampFmt;
-    stampFmt.setForeground(m_theme.dim);
     cur.insertText(QStringLiteral("[%1] ").arg(QTime::currentTime().toString("HH:mm:ss")),
-                   stampFmt);
-    QTextCharFormat msgFmt;
-    msgFmt.setForeground(color);
-    cur.insertText(text, msgFmt);
+                   logFormat(LogRole::Stamp));
+    cur.insertText(text, logFormat(role));
 
     // Follow the tail unless the user scrolled up to read history.
     if (atBottom) sb->setValue(sb->maximum());
@@ -578,16 +653,23 @@ public:
     /// re-parse (cheaper on the ~100ms refresh cadence).
     void setColors(const QColor &fg, const QColor &bg, bool bold)
     {
-        QPalette pal = palette();
-        pal.setColor(QPalette::WindowText, fg);
-        pal.setColor(QPalette::Window, bg);
-        setPalette(pal);
-        QFont f = font();
-        f.setBold(bold);
-        setFont(f);
+        m_fg = fg;
+        m_bg = bg;
+        m_bold = bold;
+        applyColors();
     }
 
 protected:
+    void changeEvent(QEvent *event) override
+    {
+        QLabel::changeEvent(event);
+        // A parent's style sheet changes with every focus change (the editor
+        // border), and Qt then puts back the palette from when the label was
+        // first styled: the colours of an earlier mode or theme.
+        if (event->type() == QEvent::StyleChange && m_fg.isValid())
+            applyColors();
+    }
+
     void mouseReleaseEvent(QMouseEvent *event) override
     {
         QLabel::mouseReleaseEvent(event);
@@ -601,7 +683,20 @@ protected:
     }
 
 private:
+    void applyColors()
+    {
+        QPalette pal = palette();
+        pal.setColor(QPalette::WindowText, m_fg);
+        pal.setColor(QPalette::Window, m_bg);
+        setPalette(pal);
+        QFont f = font();
+        f.setBold(m_bold);
+        setFont(f);
+    }
+
     std::function<void()> m_click;
+    QColor m_fg, m_bg; // invalid until the first setColors()
+    bool m_bold = false;
 };
 
 /// The git-branch glyph at the head of the statusline's git segment.
@@ -772,7 +867,6 @@ StatuslineWidget::StatuslineWidget(const Theme &theme, const QString &dividerSty
                                    QWidget *parent)
     : QWidget(parent)
     , m_dividerStyle(dividerStyle)
-    , m_theme(theme)
 {
     setFixedHeight(28);
 
@@ -800,8 +894,6 @@ StatuslineWidget::StatuslineWidget(const Theme &theme, const QString &dividerSty
             pipe->setFont(QFont("monospace", 10, QFont::Bold));
             pipe->setAlignment(Qt::AlignCenter);
             pipe->setContentsMargins(2, 0, 2, 0);
-            pipe->setStyleSheet(QStringLiteral("color: %1; background-color: %2;")
-                                    .arg(m_theme.dim.name(), m_theme.background.name()));
             divider = pipe;
         }
         if (divider) {
@@ -823,6 +915,18 @@ StatuslineWidget::StatuslineWidget(const Theme &theme, const QString &dividerSty
     // would not recognise a "&nbsp;"-prefixed string as rich text.
     m_branchLabel->setTextFormat(Qt::RichText);
 
+    setTheme(theme);
+}
+
+void StatuslineWidget::setTheme(const Theme &theme)
+{
+    m_theme = theme;
+    // refresh() colours everything else, powerline dividers included.
+    if (m_dividerStyle == "pipe") {
+        for (QWidget *pipe : std::as_const(m_dividers))
+            pipe->setStyleSheet(QStringLiteral("color: %1; background-color: %2;")
+                                    .arg(m_theme.dim.name(), m_theme.background.name()));
+    }
     refresh();
 }
 

@@ -1,4 +1,5 @@
 #include "changereview.h"
+#include "uiwidgets.h"
 
 #include "colorscheme.h"
 #include "diffbody.h"
@@ -975,25 +976,18 @@ void FileCard::loadUntracked()
 ChangeReviewPanel::ChangeReviewPanel(const ReviewConfig &cfg, QWidget *parent)
     : QWidget(parent), m_cfg(cfg), m_mode(cfg.mode)
 {
-    const QString bg = m_cfg.background.name();
-
     auto *layout = new QVBoxLayout(this);
     layout->setContentsMargins(0, 0, 0, 0);
     layout->setSpacing(0);
 
     // Header: same chrome as the terminal panel's toolbar, so the two panels
     // sitting next to each other look like one piece of furniture.
-    auto *toolbar = new QToolBar(this);
+    m_toolbar = new PanelToolBar(this);
+    auto *toolbar = m_toolbar;
     toolbar->setMovable(false);
-    toolbar->setStyleSheet(QStringLiteral(
-        "QToolBar { background: %1; border: none; spacing: 4px; }"
-        "QToolButton { color: %2; background: transparent; border: none; padding: 2px 6px; }"
-        "QToolButton:hover { background: %3; border-radius: 3px; }")
-            .arg(bg, m_cfg.dim.name(), m_cfg.hover.name()));
 
     m_stats = new QLabel(QStringLiteral("Changes"), toolbar);
     m_stats->setTextFormat(Qt::RichText);
-    m_stats->setStyleSheet(QStringLiteral("color: %1; padding: 2px 6px;").arg(m_cfg.dim.name()));
     toolbar->addWidget(m_stats);
 
     auto *spacer = new QWidget(toolbar);
@@ -1006,11 +1000,6 @@ ChangeReviewPanel::ChangeReviewPanel(const ReviewConfig &cfg, QWidget *parent)
     // what the rows below are a diff of.
     m_modeBtn = new QToolButton(toolbar);
     m_modeBtn->setAutoRaise(true);
-    m_modeBtn->setStyleSheet(QStringLiteral(
-        "QToolButton { color: %1; background: transparent; border: none; padding: 2px 6px; }"
-        "QToolButton:hover { background: %2; border-radius: 3px; }"
-        "QToolButton:disabled { color: %3; }")
-            .arg(m_cfg.dim.name(), m_cfg.hover.name(), m_cfg.rowBorder.name()));
     connect(m_modeBtn, &QToolButton::clicked, this, &ChangeReviewPanel::toggleMode);
     // An explicit base pins the comparison to that revision, so there is no
     // mode left to choose.
@@ -1035,8 +1024,53 @@ ChangeReviewPanel::ChangeReviewPanel(const ReviewConfig &cfg, QWidget *parent)
     m_scroll = new QScrollArea(this);
     m_scroll->setWidgetResizable(true);
     m_scroll->setFrameStyle(QFrame::NoFrame);
-    m_scroll->setStyleSheet(QStringLiteral("QScrollArea { background: %1; border: none; }").arg(bg));
     m_list = new QWidget(m_scroll);
+    m_listLayout = new QVBoxLayout(m_list);
+    m_listLayout->setContentsMargins(0, 0, 0, 0);
+    m_listLayout->setSpacing(kRowSpacing);
+
+    m_message = new QLabel(m_list);
+    m_message->setWordWrap(true);
+    m_message->hide();
+    m_listLayout->addWidget(m_message);
+
+    // Under the rows when [review] max_files left some files out.
+    m_more = new QLabel(m_list);
+    m_more->setWordWrap(true);
+    m_more->hide();
+    m_listLayout->addWidget(m_more);
+    m_listLayout->addStretch(1);
+
+    m_scroll->setWidget(m_list);
+    // A row whose content changed off screen is rebuilt when it scrolls in.
+    connect(m_scroll->verticalScrollBar(), &QAbstractSlider::valueChanged, this,
+            [this] { renderVisibleRows(); });
+    layout->addWidget(m_scroll, 1);
+
+    applyStyle();
+
+    // The poll is what keeps the view current while an agent writes files:
+    // those writes touch neither .git nor an nvim buffer, so no push trigger
+    // exists for them. It runs while the panel is visible (see show/hideEvent).
+    m_poll.setInterval(qMax(m_cfg.refreshMs, kMinRefreshMs));
+    connect(&m_poll, &QTimer::timeout, this, &ChangeReviewPanel::refresh);
+}
+
+void ChangeReviewPanel::applyStyle()
+{
+    const QString bg = m_cfg.background.name();
+    m_toolbar->setStyleSheet(QStringLiteral(
+        "QToolBar { background: %1; border: none; spacing: 4px; }"
+        "QToolButton { color: %2; background: transparent; border: none; padding: 2px 6px; }"
+        "QToolButton:hover { background: %3; border-radius: 3px; }")
+            .arg(bg, m_cfg.dim.name(), m_cfg.hover.name()));
+    m_stats->setStyleSheet(QStringLiteral("color: %1; padding: 2px 6px;").arg(m_cfg.dim.name()));
+    m_modeBtn->setStyleSheet(QStringLiteral(
+        "QToolButton { color: %1; background: transparent; border: none; padding: 2px 6px; }"
+        "QToolButton:hover { background: %2; border-radius: 3px; }"
+        "QToolButton:disabled { color: %3; }")
+            .arg(m_cfg.dim.name(), m_cfg.hover.name(), m_cfg.rowBorder.name()));
+    m_scroll->setStyleSheet(QStringLiteral("QScrollArea { background: %1; border: none; }").arg(bg));
     // One sheet for every file row, matched by the object names FileCard gives
     // its widgets. Set here once rather than per row: Qt parses and polishes a
     // widget's own sheet separately, which made building many rows slow.
@@ -1058,35 +1092,39 @@ ChangeReviewPanel::ChangeReviewPanel(const ReviewConfig &cfg, QWidget *parent)
             .arg(bg, m_cfg.rowHeader.name(), m_cfg.rowBorder.name(), m_cfg.hover.name(),
                  m_cfg.file.name(), m_cfg.dim.name(), m_cfg.foreground.name(),
                  m_cfg.selection.name()));
-    m_listLayout = new QVBoxLayout(m_list);
-    m_listLayout->setContentsMargins(0, 0, 0, 0);
-    m_listLayout->setSpacing(kRowSpacing);
-
-    m_message = new QLabel(m_list);
-    m_message->setWordWrap(true);
     m_message->setStyleSheet(QStringLiteral("color: %1; padding: 8px;").arg(m_cfg.dim.name()));
-    m_message->hide();
-    m_listLayout->addWidget(m_message);
-
-    // Under the rows when [review] max_files left some files out.
-    m_more = new QLabel(m_list);
-    m_more->setWordWrap(true);
     m_more->setStyleSheet(QStringLiteral("color: %1; padding: 8px;").arg(m_cfg.dim.name()));
-    m_more->hide();
-    m_listLayout->addWidget(m_more);
-    m_listLayout->addStretch(1);
+}
 
-    m_scroll->setWidget(m_list);
-    // A row whose content changed off screen is rebuilt when it scrolls in.
-    connect(m_scroll->verticalScrollBar(), &QAbstractSlider::valueChanged, this,
-            [this] { renderVisibleRows(); });
-    layout->addWidget(m_scroll, 1);
+void ChangeReviewPanel::applyConfig(const ReviewConfig &cfg)
+{
+    if (cfg == m_cfg)
+        return;
+    if (cfg.mode != m_cfg.mode)
+        m_mode = cfg.mode;
+    m_cfg = cfg;
+    m_modeBtn->setEnabled(m_cfg.base.isEmpty());
+    updateModeButton();
+    applyStyle();
 
-    // The poll is what keeps the view current while an agent writes files:
-    // those writes touch neither .git nor an nvim buffer, so no push trigger
-    // exists for them. It runs while the panel is visible (see show/hideEvent).
+    // Every row holds a copy of the config and colours baked into its text, so
+    // the rows are dropped and apply() builds them again.
+    for (FileCard *card : std::as_const(m_cards)) {
+        card->hide();
+        card->deleteLater();
+    }
+    m_cards.clear();
+    m_order.clear();
+
+    m_resolvedBranch.clear();
+    ++m_generation; // a run in flight may be for another comparison
     m_poll.setInterval(qMax(m_cfg.refreshMs, kMinRefreshMs));
-    connect(&m_poll, &QTimer::timeout, this, &ChangeReviewPanel::refresh);
+    m_poll.stop();
+    if (!isVisible())
+        return; // showEvent() refreshes and starts the poll
+    if (m_cfg.refreshMs > 0)
+        m_poll.start();
+    refresh();
 }
 
 void ChangeReviewPanel::setWorkingDirectory(const QString &dir)

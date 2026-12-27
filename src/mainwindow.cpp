@@ -110,6 +110,26 @@ void applyTerminalScheme(ReviewConfig &review, const Config &cfg)
     review.removedStripe = blendColors(review.background, review.removed, kStripeBlend);
 }
 
+/// A splitter's handle in the theme's border colour. `extent` is the style sheet
+/// property that sets its thickness: "height" or "width".
+QString splitterStyle(const Theme &theme, const QString &extent)
+{
+    return QStringLiteral("QSplitter::handle { background: %1; %2: 2px; }")
+        .arg(theme.border.name(), extent);
+}
+
+/// The toggle buttons in the bottom right corner.
+QString barButtonStyle(const Theme &theme)
+{
+    return QStringLiteral(
+        "QPushButton { color: %1; background: %2; border: 1px solid %3; "
+        "border-radius: 3px; padding: 2px 8px; font-size: 9pt; }"
+        "QPushButton:hover { color: %4; background: %5; }"
+        "QPushButton:checked { color: %6; border-color: %6; }")
+            .arg(theme.subtext.name(), theme.background.name(), theme.border.name(),
+                 theme.text.name(), theme.selection.name(), theme.accent.name());
+}
+
 /// The [terminal] options as the bottom terminal panel takes them.
 TerminalConfig bottomTerminalConfig(const Config &cfg)
 {
@@ -272,8 +292,7 @@ MainWindow::MainWindow(const Config &cfg, const ConfigSource &source,
     // Vertical splitter: the editor area (top) and the terminal panel (bottom)
     // are resizable relative to each other by dragging the handle.
     m_vsplitter = new QSplitter(Qt::Vertical, central);
-    m_vsplitter->setStyleSheet(QStringLiteral("QSplitter::handle { background: %1; height: 2px; }")
-                                   .arg(cfg.theme.border.name()));
+    m_vsplitter->setStyleSheet(splitterStyle(cfg.theme, QStringLiteral("height")));
     m_vsplitter->setChildrenCollapsible(false);
 
     setupEditorArea();
@@ -379,7 +398,7 @@ void MainWindow::setupEditorArea()
 
     // Highlight the whole editor column (tabline/grid/minimap/statusline) with
     // a 1px border while the grid holds keyboard focus.
-    m_editorArea->setStyleSheet(QStringLiteral("QFrame#nbEditorArea { border: 1px solid transparent; }"));
+    updateEditorBorder();
     // Nvbeam has no TTY, so nvim never gets the terminal focus-report
     // escape sequences that normally fire FocusGained/FocusLost. Emit the
     // same autocmd events ourselves so nvim behaves as it would in a real
@@ -390,9 +409,7 @@ void MainWindow::setupEditorArea()
     // run checktime ourselves alongside the event to match GUI Vim's behavior
     // regardless of the user's config.
     connect(m_grid, &GridWidget::focusChanged, this, [this](bool focused) {
-        m_editorArea->setStyleSheet(focused
-            ? QStringLiteral("QFrame#nbEditorArea { border: 1px solid %1; }").arg(m_cfg.focusBorderColor)
-            : QStringLiteral("QFrame#nbEditorArea { border: 1px solid transparent; }"));
+        updateEditorBorder();
         const QString autocmdEvent = focused ? QStringLiteral("FocusGained") : QStringLiteral("FocusLost");
         qCDebug(nbFocus) << "grid" << (focused ? "focused" : "unfocused") << "-> doautocmd" << autocmdEvent;
         const QString cmd = focused
@@ -400,6 +417,12 @@ void MainWindow::setupEditorArea()
             : QStringLiteral("doautocmd <nomodeline> FocusLost");
         m_nvim->request("nvim_command", {cmd});
     });
+}
+
+void MainWindow::updateEditorBorder()
+{
+    m_editorArea->setStyleSheet(QStringLiteral("QFrame#nbEditorArea { border: 1px solid %1; }")
+        .arg(m_grid->hasFocus() ? m_cfg.focusBorderColor : QStringLiteral("transparent")));
 }
 
 void MainWindow::setupPanels(const TerminalConfig &termCfg, const TerminalConfig &sideCfg)
@@ -410,8 +433,7 @@ void MainWindow::setupPanels(const TerminalConfig &termCfg, const TerminalConfig
     // Horizontal splitter: editor area (left) and side terminal (right).
     auto *hsplitter = new QSplitter(Qt::Horizontal, m_vsplitter);
     m_hsplitter = hsplitter;
-    hsplitter->setStyleSheet(QStringLiteral("QSplitter::handle { background: %1; width: 2px; }")
-                                 .arg(m_cfg.theme.border.name()));
+    hsplitter->setStyleSheet(splitterStyle(m_cfg.theme, QStringLiteral("width")));
     hsplitter->setChildrenCollapsible(false);
     m_sideTerminal = new TerminalPanel(sideCfg, hsplitter);
     // Change review panel: third child, so it opens to the right of the side
@@ -611,13 +633,7 @@ QWidget *MainWindow::createButtonBar(QWidget *central)
     btnLayout->setSpacing(4);
     btnLayout->addStretch();
 
-    auto btnStyle = QStringLiteral(
-        "QPushButton { color: %1; background: %2; border: 1px solid %3; "
-        "border-radius: 3px; padding: 2px 8px; font-size: 9pt; }"
-        "QPushButton:hover { color: %4; background: %5; }"
-        "QPushButton:checked { color: %6; border-color: %6; }")
-            .arg(m_cfg.theme.subtext.name(), m_cfg.theme.background.name(), m_cfg.theme.border.name(),
-                 m_cfg.theme.text.name(), m_cfg.theme.selection.name(), m_cfg.theme.accent.name());
+    const QString btnStyle = barButtonStyle(m_cfg.theme);
 
     auto *minimapBtn = new QPushButton("⊟", central);
     minimapBtn->setToolTip("Toggle minimap");
@@ -655,6 +671,7 @@ QWidget *MainWindow::createButtonBar(QWidget *central)
     btnLayout->addWidget(selModeBtn);
 
     btnBar->setFixedHeight(24);
+    m_barButtons = {minimapBtn, m_termBtn, m_sideTermBtn, selModeBtn};
 
     connect(minimapBtn, &QPushButton::toggled, m_minimap, &QWidget::setVisible);
     // Polls are skipped while the minimap is hidden, so kick one viewport
@@ -1225,7 +1242,7 @@ void MainWindow::reloadConfig()
     auto notify = [this](const char *level, const QString &kind, const QString &text) {
         qCDebug(nbConfig).noquote() << level << text;
         if (m_cfg.extMessages) {
-            m_messages->showMsg(kind, {QVariantList{0, text}}, false);
+            m_messages->showText(kind, text);
             return;
         }
         m_nvim->request("nvim_exec_lua",
@@ -1247,6 +1264,7 @@ void MainWindow::reloadConfig()
     }
 
     const QFont oldFont = m_cfg.font();
+    const Theme oldTheme = m_cfg.theme;
     const ConfigChanges changes = takeLiveOptions(m_cfg, *loaded);
     m_cfg = changes.config;
 
@@ -1255,9 +1273,13 @@ void MainWindow::reloadConfig()
         m_grid->setGridFont(m_cfg.font());
     m_grid->setMouseConfig(m_cfg.mouseTerminalSelection, m_cfg.mouseAutoCopy,
                            QColor(m_cfg.mouseSelectionColor));
+    if (m_cfg.theme != oldTheme)
+        applyTheme();
     const TerminalConfig termCfg = bottomTerminalConfig(m_cfg);
+    const TerminalConfig sideCfg = sideTerminalConfig(m_cfg, termCfg, QString());
     m_terminal->applyLiveConfig(termCfg);
-    m_sideTerminal->applyLiveConfig(sideTerminalConfig(m_cfg, termCfg, QString()));
+    m_sideTerminal->applyLiveConfig(sideCfg);
+    m_review->applyConfig(changeReviewConfig(m_cfg, sideCfg));
     m_switcher->setPathLimits({m_cfg.switcherPathMaxDepth, m_cfg.switcherPathMaxEntries});
     if (m_switcher->isVisible())
         m_switcher->setItems(switcherItems());
@@ -1273,6 +1295,24 @@ void MainWindow::reloadConfig()
         notify("INFO", QStringLiteral("echomsg"), text);
     else
         notify("WARN", QStringLiteral("wmsg"), text);
+}
+
+void MainWindow::applyTheme()
+{
+    const Theme &theme = m_cfg.theme;
+    m_vsplitter->setStyleSheet(splitterStyle(theme, QStringLiteral("height")));
+    m_hsplitter->setStyleSheet(splitterStyle(theme, QStringLiteral("width")));
+    for (QPushButton *button : std::as_const(m_barButtons))
+        button->setStyleSheet(barButtonStyle(theme));
+    updateEditorBorder();
+    m_tabline->setTheme(theme);
+    m_cmdline->setTheme(theme);
+    m_messages->setTheme(theme);
+    m_statusline->setTheme(theme);
+    m_popupmenu->setTheme(theme);
+    m_switcher->setTheme(theme);
+    if (m_branchSwitcher)
+        m_branchSwitcher->setTheme(theme, m_cfg.focusBorderColor);
 }
 
 MainWindow::~MainWindow()

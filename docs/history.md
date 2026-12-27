@@ -144,5 +144,5 @@ unchecked boxes were left out here. Details of finished tasks are in
 ## Unreleased
 - [x] `:restart` and Ctrl+Shift+F5 restart nvim in place: nvbeam follows the "restart" UI event to the new server.
   Before, it opened an empty nvim and left the new server running
-- [x] Saving `nvbeam.toml` applies fonts, mouse, terminal behavior, switcher options and projects to the running
-  window, and names the changed options that need a restart
+- [x] Saving `nvbeam.toml` applies fonts, themes, colors, mouse, terminal, review and switcher options and projects to
+  the running window, and names the changed options that need a restart

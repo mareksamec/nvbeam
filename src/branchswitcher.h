@@ -43,6 +43,7 @@ public:
     /// colours for the status line.
     explicit BranchSwitcherWidget(const Theme &theme, const QString &highlightColor,
                                   const QString &fontFamily, int fontPointSize, QWidget *parent);
+    void setTheme(const Theme &theme, const QString &highlightColor);
 
     /// Ask for a fresh branch list and show the popup under `anchor` (the
     /// statusline's git segment; the bottom-left of the window when it is

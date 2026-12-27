@@ -26,9 +26,9 @@ void visitOptions(Visit visit)
     visit("[terminal] height", &Config::terminalHeight, NextStart);
     visit("[terminal] font", &Config::terminalFont, Live);
     visit("[terminal] font_size", &Config::terminalFontSize, Live);
-    visit("[terminal] color_scheme", &Config::terminalColorScheme, NextStart);
-    visit("[terminal] foreground", &Config::terminalForeground, NextStart);
-    visit("[terminal] background", &Config::terminalBackground, NextStart);
+    visit("[terminal] color_scheme", &Config::terminalColorScheme, Live);
+    visit("[terminal] foreground", &Config::terminalForeground, Live);
+    visit("[terminal] background", &Config::terminalBackground, Live);
     visit("[terminal] shell", &Config::terminalShell, NextStart);
     visit("[terminal] shell_args", &Config::terminalShellArgs, NextStart);
     visit("[terminal] exec_command", &Config::terminalExecCommand, NextStart);
@@ -46,22 +46,22 @@ void visitOptions(Visit visit)
     visit("[side_terminal] font_size", &Config::sideTerminalFontSize, Live);
 
     visit("[review] width", &Config::reviewWidth, NextStart);
-    visit("[review] refresh_ms", &Config::reviewRefreshMs, NextStart);
-    visit("[review] timeout_ms", &Config::reviewTimeoutMs, NextStart);
-    visit("[review] base", &Config::reviewBase, NextStart);
-    visit("[review] mode", &Config::reviewMode, NextStart);
-    visit("[review] base_branch", &Config::reviewBaseBranch, NextStart);
-    visit("[review] font", &Config::reviewFont, NextStart);
-    visit("[review] font_size", &Config::reviewFontSize, NextStart);
-    visit("[review] max_lines", &Config::reviewMaxLines, NextStart);
-    visit("[review] max_files", &Config::reviewMaxFiles, NextStart);
-    visit("[review] file_max_height", &Config::reviewFileMaxHeight, NextStart);
-    visit("[review] show_context", &Config::reviewShowContext, NextStart);
-    visit("[review] context_lines", &Config::reviewContextLines, NextStart);
-    visit("[review] image_preview", &Config::reviewImagePreview, NextStart);
-    visit("[review] image_max_bytes", &Config::reviewImageMaxBytes, NextStart);
-    visit("[review] syntax", &Config::reviewSyntax, NextStart);
-    visit("[review] file_color", &Config::reviewFileColor, NextStart);
+    visit("[review] refresh_ms", &Config::reviewRefreshMs, Live);
+    visit("[review] timeout_ms", &Config::reviewTimeoutMs, Live);
+    visit("[review] base", &Config::reviewBase, Live);
+    visit("[review] mode", &Config::reviewMode, Live);
+    visit("[review] base_branch", &Config::reviewBaseBranch, Live);
+    visit("[review] font", &Config::reviewFont, Live);
+    visit("[review] font_size", &Config::reviewFontSize, Live);
+    visit("[review] max_lines", &Config::reviewMaxLines, Live);
+    visit("[review] max_files", &Config::reviewMaxFiles, Live);
+    visit("[review] file_max_height", &Config::reviewFileMaxHeight, Live);
+    visit("[review] show_context", &Config::reviewShowContext, Live);
+    visit("[review] context_lines", &Config::reviewContextLines, Live);
+    visit("[review] image_preview", &Config::reviewImagePreview, Live);
+    visit("[review] image_max_bytes", &Config::reviewImageMaxBytes, Live);
+    visit("[review] syntax", &Config::reviewSyntax, Live);
+    visit("[review] file_color", &Config::reviewFileColor, Live);
 
     visit("[ui] ext_popupmenu", &Config::extPopupmenu, NextStart);
     visit("[ui] ext_tabline", &Config::extTabline, NextStart);
@@ -71,10 +71,10 @@ void visitOptions(Visit visit)
     visit("[ui] git_status", &Config::uiGitStatus, NextStart);
     visit("[ui] gitsigns_branch", &Config::uiGitsignsBranch, NextStart);
     visit("[ui] window_title", &Config::uiWindowTitle, Live);
-    visit("[ui] theme", &Config::uiTheme, NextStart);
-    visit("[ui] accent_color", &Config::accentColor, NextStart);
+    visit("[ui] theme", &Config::uiTheme, Live);
+    visit("[ui] accent_color", &Config::accentColor, Live);
     visit("[ui] statusline_divider", &Config::statuslineDivider, NextStart);
-    visit("[ui] focus_border_color", &Config::focusBorderColor, NextStart);
+    visit("[ui] focus_border_color", &Config::focusBorderColor, Live);
     visit("[ui] branch_switcher_font", &Config::branchSwitcherFont, NextStart);
     visit("[ui] branch_switcher_font_size", &Config::branchSwitcherFontSize, NextStart);
 
@@ -91,16 +91,6 @@ void visitOptions(Visit visit)
     visit("[switcher] path_max_entries", &Config::switcherPathMaxEntries, Live);
 
     visit("[[projects]]", &Config::projects, Live);
-}
-
-/// Colours the theme fills in when the file does not set them. A new theme
-/// changes them too, and they have to wait for the next start together with it.
-bool followsTheme(const char *name)
-{
-    static const QStringList names{
-        QStringLiteral("[terminal] color_scheme"), QStringLiteral("[ui] accent_color"),
-        QStringLiteral("[ui] focus_border_color"), QStringLiteral("[mouse] selection_color")};
-    return names.contains(QLatin1String(name));
 }
 
 } // namespace
@@ -143,9 +133,9 @@ std::optional<Config> rereadConfig(const ConfigSource &source, QList<ConfigIssue
 ConfigChanges takeLiveOptions(const Config &running, const Config &loaded)
 {
     ConfigChanges changes{running, {}};
-    const bool themeChanged = running.uiTheme != loaded.uiTheme;
+    changes.config.theme = loaded.theme; // resolved from [ui] theme and the colour options
     visitOptions([&](const char *name, auto member, Applies applies) {
-        if (running.*member == loaded.*member || (themeChanged && followsTheme(name)))
+        if (running.*member == loaded.*member)
             return;
         if (applies == Applies::Live)
             changes.config.*member = loaded.*member;

@@ -11,6 +11,8 @@
 #include <QPaintEvent>
 #include "gitstatus.h"
 #include "theme.h"
+#include <QTextFormat>
+#include <QToolBar>
 
 class QPlainTextEdit;
 class QPushButton;
@@ -21,6 +23,7 @@ class PopupmenuWidget : public QWidget
     Q_OBJECT
 public:
     explicit PopupmenuWidget(const Theme &theme, QWidget *parent = nullptr);
+    void setTheme(const Theme &theme);
     void show(const QVariantList &items, int selected, int row, int col,
               int grid, int cellWidth, int cellHeight);
     void select(int idx);
@@ -36,6 +39,7 @@ class TablineWidget : public QTabBar
     Q_OBJECT
 public:
     explicit TablineWidget(const Theme &theme, QWidget *parent = nullptr);
+    void setTheme(const Theme &theme);
     void update(int curtab, const QVariantList &tabs);
     void updateBuffers(const QVariantList &buffers, int currentBuf);
 
@@ -65,6 +69,7 @@ class CmdlineWidget : public QWidget
     Q_OBJECT
 public:
     explicit CmdlineWidget(const Theme &theme, QWidget *parent = nullptr);
+    void setTheme(const Theme &theme);
 
 public slots:
     void showCmdline(const QVariantList &content, int pos, const QString &firstc,
@@ -84,6 +89,19 @@ private:
     int m_indent = 0;
 };
 
+/// Toolbar of a side or bottom panel. Keeps its margins and spacing when a style
+/// sheet changes, its own or a parent's: Qt would take new ones from the sheet,
+/// and the buttons would move on every theme change.
+class PanelToolBar : public QToolBar
+{
+    Q_OBJECT
+public:
+    using QToolBar::QToolBar;
+
+protected:
+    void changeEvent(QEvent *event) override;
+};
+
 /// Native message area (ext_messages): a timestamped log of msg_show events,
 /// two lines tall by default, expandable via a "Messages" header button.
 /// Text is mouse-selectable and auto-copies on release like the statusline.
@@ -92,6 +110,8 @@ class MessageWidget : public QWidget
     Q_OBJECT
 public:
     explicit MessageWidget(const Theme &theme, QWidget *parent = nullptr);
+    /// Also recolours the messages already in the log.
+    void setTheme(const Theme &theme);
     /// Move keyboard focus into the log, expanding it first so arrow/page
     /// keys have something to scroll (Ctrl+Shift+M).
     void focusLog();
@@ -104,7 +124,11 @@ public:
     void hidePanel();
     /// Restore a panel hidden by hidePanel(), at its previous expand state.
     void showPanel();
+    /// An nvim message: `content` is a list of [attr_id, text, ...] chunks.
     void showMsg(const QString &kind, const QVariantList &content, bool replaceLast);
+    /// A message of nvbeam's own, with one of nvim's kinds ("echomsg", "wmsg",
+    /// "echoerr") to pick its colour.
+    void showText(const QString &kind, const QString &text);
     void clear();
     void showMode(const QVariantList &content);
     void showRuler(const QVariantList &content);
@@ -118,6 +142,11 @@ signals:
     void aboutToResize(int newHeightPx);
 
 private:
+    /// What a piece of log text is, stored in its format so its colour can
+    /// follow the theme.
+    enum class LogRole { Text, Stamp, Warning, Error };
+    QTextCharFormat logFormat(LogRole role) const;
+
     void applyHeight();
     /// Predicts the panel's total height once applyHeight()/hide()/show()
     /// takes effect, from the current geometry and m_expanded — used to
@@ -142,6 +171,7 @@ class StatuslineWidget : public QWidget
 public:
     explicit StatuslineWidget(const Theme &theme, const QString &dividerStyle = "powerline",
                               QWidget *parent = nullptr);
+    void setTheme(const Theme &theme);
 
     /// Update all statusline segments from Neovim state
     void updateStatus(const QVariantMap &data);
