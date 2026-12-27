@@ -168,7 +168,7 @@ Konsole has it and it reuses the placement model, so it is a small port.
 
 1. `[terminal]` config keys, commented out in the generated defaults:
    images on or off, memory limits, scaling quality. Covers the "image
-   rendering preferences" item in `AGENTS.md`.
+   rendering preferences" item in `PROJECT.md`.
 2. Check how yazi and other tools detect image support. Some decide by
    environment (`TERM_PROGRAM`) or `XTVERSION` instead of querying; decide
    whether nvbeam sets `TERM_PROGRAM`.
