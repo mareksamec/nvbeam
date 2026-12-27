@@ -1,66 +1,63 @@
-# Project scope
-- Neovim GUI client
-- Build on Qt / modern C++
-- Build app with multi-platform support in mind.
-- Embedded native terminal ([QTermWidget](https://github.com/lxqt/qtermwidget))
-    - VScode like terminal window
-    - Terminals supports splits
-    - Terminal switchces to current vim working dir by default
-    - Support for Sixel image protocols (embedded terminal)
-- Config in toml
-    - Defaults config in QStandardPaths locations are commented out
-    - Select image rendering preferences
-    - Configure fonts and terminal behaviour
-    - Support smooth fond rendering, hinting configuration and anti-aliasing.
-    - Configure terminal follow nvim working dir true/false
-- Image rendering in nvim buffers when official vim.ui.img API becomes available.
-- Native vs-code like minimap with syntax highlighting, LSP references support etc.
-    - Consume highlight data from Neovim (syntax groups, diagnostics, extmarks)
-    - Use QT library as a fallback.
-- Wayland support via native qt6-wayland
+# nvbeam
 
-# Neovim related
-## Versions and compatibility
-- Min Neovim version 0.10+
+Qt6/C++20 GUI for `nvim --embed` over msgpack-RPC, with a native terminal,
+minimap, git UI and change review panel. Neovim 0.10+, Qt 6.2+. Unix first
+(Linux, then the BSDs); keep code portable, Windows is planned.
 
-## Neovim UI extensions list
-- ext_linegrid
-- ext_multigrid (for proper window management)
-- ext_hlstate (for semantic highlight info)
-- ext_cmdline, ext_popupmenu, ext_tabline, ext_messages (for native UI chrome)
+## Commands
 
-## Input handling
-- Use inspiration how other similar projects handle the following:
-    - IME support
-    - Dead keys
-    - compose keys
+```sh
+cmake --preset dev         # once, and after CMake changes; writes build-dev/
+cmake --build --preset dev
+ctest --preset dev
+```
 
+clangd reads its flags from `build-dev/`. If it reports missing Qt headers, the
+preset has not been configured. `build/` is the user's own release build.
 
-# Coding practices
-- Write clean and efficient code
-- Follow Qt and modern C++ best practices
-- Comment the code - main functinons and methods
-- Do not hard code values, expose them in parameters and variables
-- Prefer readable code instead of super l33t tricks and hacks that are hard to read and maintain for less experienced programmers.
-- CMake build system
-- When api or git repo is mentioned, always search the web for current repo state and up to date documentation.
- 
-# Performance targets
-- Low latency
-- Fast and smooth animations
+## Architecture
 
-# Feature roadmap
-- BSD build compatibility (OpenBSD, FreeBSD, NetBSD) - Unix first project
-- Custom image previewer config
-- X server support
-- Ueberzug preview support
-- Windows support
-- Fast large file handling
-- Ligatures
-- Kitty image protocol
+- `nvbeam_core` (list in `CMakeLists.txt`): config, session, git, diff and path
+  handling. No widgets, no nvim. A change there comes with a test in `tests/`.
+- `NvimProcess` speaks RPC, `GridWidget` paints the multigrid UI, `MainWindow`
+  owns the widgets and the wiring between them.
+- Widgets emit signals and do not call Neovim themselves. Anything that would
+  take several RPC round trips belongs in a helper in `lua/`.
+- The terminal is nvbeam's qtermwidget fork, pinned in
+  `cmake/BundledQTermWidget.cmake`. The two PKGBUILDs repeat the pinned commit
+  as `_qtw_commit`; bump all three together.
 
-# Validation
-- First ask the user to run the binary before executing yourself
-- Don't do any "smoke tests" by trying to execute the app in a virtual display etc. - first ask user to run the binary and report back.
-- The unit tests are the exception: build with `-DNVBEAM_TESTS=ON` and run `ctest` yourself. They cover the non-UI core (config, git parsing, color schemes, session state), start no GUI and need no nvim. A change there is expected to come with a test.
+## Invariants
 
+- Never poll or send RPC on a bare nvim `flush`: every request makes nvim emit
+  another one, which becomes an endless loop (see `m_flushDirty`).
+- Never block the UI thread on git, file scans or diff parsing.
+- Work added to a redraw, poll or resize needs a measurement.
+- The build must work with `NVBEAM_TERMINAL` and `NVBEAM_SYNTAX` off, and with
+  `NVBEAM_SYSTEM_QTERMWIDGET` on.
+- Values a user may want to change go in `Config`. A new key also needs
+  `nvbeam.toml.example` (commented out), README and `tests/tst_config.cpp`.
+- Text input through IME, dead keys and compose keys is not implemented yet
+  (`PROJECT.md`). Look at how other Neovim GUIs handle it before changing input.
+
+## Code
+
+- Readable over clever: less experienced programmers maintain this too.
+- Comment main functions and non-obvious methods; explain why, not what.
+- Search the web for current docs when adding or upgrading a dependency, or when
+  relying on an API or repository state that the installed headers and the
+  sources here do not show.
+
+## Verification
+
+- Run the build and `ctest` yourself.
+- Run the app offscreen yourself for wiring, RPC and log checks (`verify` skill
+  in `.claude/skills/`). Never start it on the user's display.
+- Ask the user to check what offscreen cannot show: visuals, input feel,
+  Wayland and HiDPI. Say exactly what to try.
+- Report what was not verified.
+
+## Planning
+
+Open work is in `PROJECT.md`, active specs in `tasks/`. `docs/history.md` and
+`tasks/completed/` are history: read them for the reasoning behind a feature.

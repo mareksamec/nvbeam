@@ -7,21 +7,30 @@ packaging under `packaging/` and `.github/workflows/`.
 
 ## Before you start
 
-Open an issue first for anything bigger than a bug fix. The roadmap and the
-reasoning behind existing design decisions live in `PROJECT.md`, and finished work
-is written up in `tasks/completed/` - both are worth a look before proposing a
+Open an issue first for anything bigger than a bug fix. The roadmap and design
+decisions live in `PROJECT.md`, and finished work is listed in `docs/history.md`
+and written up in `tasks/completed/`. They are worth a look before proposing a
 feature, because a surprising number of ideas have already been tried and
 rejected there for a reason.
 
-`AGENTS.md` describes the project scope and the constraints the code is written
-under. It is aimed at coding agents, but it is the shortest summary of what this
-project does and does not want to be.
+`AGENTS.md` describes the architecture and the constraints the code is written
+under. It is aimed at coding agents, but it is the shortest summary of the rules
+a change has to respect.
 
 ## Building
 
 ```sh
 cmake -B build -DCMAKE_BUILD_TYPE=Release -DNVBEAM_TERMINAL=ON -DNVBEAM_SYNTAX=ON
 cmake --build build -j$(nproc)
+```
+
+For development, the `dev` preset makes a debug build with the tests on and the
+`compile_commands.json` that clangd needs, in `build-dev/` (requires Ninja):
+
+```sh
+cmake --preset dev
+cmake --build --preset dev
+ctest --preset dev
 ```
 
 Dependencies per distribution are listed in `README.md`. Both optional features

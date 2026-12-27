@@ -3,7 +3,9 @@ build-*/
 .cache/
 .nanocoder
 agents.config.json
-.claude
+# Project skills are shared; the rest of .claude is personal.
+.claude/*
+!.claude/skills/
 compile_commands.json
 third_party/
 test.txt

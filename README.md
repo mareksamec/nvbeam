@@ -394,18 +394,13 @@ Session state is stored separately from your config, in `~/.config/nvbeam/sessio
 
 Bug reports and pull requests are welcome. `CONTRIBUTING.md` covers the build,
 how changes are verified (unit tests for the non-UI core, running the app for
-everything else), and the conventions the code follows. `PROJECT.md` holds the roadmap and the reasoning
-behind existing design decisions; `AGENTS.md` states the project's scope.
+everything else), and the conventions the code follows. `PROJECT.md` holds the open work and design
+decisions, `docs/history.md` what is already done; `AGENTS.md` states the rules the code is written under.
 
 
-## Known bugs
-- Minimap sometimes does not show the whole file.
-- Side term scaling issues when resizing the window (e.g. during tiling)
+## Known bugs and roadmap
 
-## Roadmap
-- Fix bugs (obviously 😇)
-- Add full X11/XLibre support
-- Find/Create better alternative to QTermWidget with Sixel support, better font hinting, etc.
+Both are listed in [`PROJECT.md`](PROJECT.md).
 
 ## License
 
