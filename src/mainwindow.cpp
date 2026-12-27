@@ -227,9 +227,11 @@ static QString loadLua(const QString &name)
     return {};
 }
 
-MainWindow::MainWindow(const Config &cfg, const QStringList &nvimArgs, QWidget *parent)
+MainWindow::MainWindow(const Config &cfg, const ConfigSource &source,
+                       const QStringList &nvimArgs, QWidget *parent)
     : QMainWindow(parent)
     , m_cfg(cfg)
+    , m_cfgSource(source)
 {
     setWindowTitle("Nvbeam");
     resize(800, 600);
@@ -306,6 +308,7 @@ MainWindow::MainWindow(const Config &cfg, const QStringList &nvimArgs, QWidget *
     setupMinimapPolls();
     setupCwdTracking();
     setupSwitcher();
+    setupConfigReload();
 
     m_nvim->start(nvimArgs);
 
@@ -1206,6 +1209,70 @@ void MainWindow::setupSwitcher()
         else
             openSwitcher();
     });
+}
+
+void MainWindow::setupConfigReload()
+{
+    auto *watcher = new ConfigWatcher(m_cfgSource.filePath(), this);
+    connect(watcher, &ConfigWatcher::changed, this, &MainWindow::reloadConfig);
+}
+
+void MainWindow::reloadConfig()
+{
+    // Straight into the message panel: a message of several lines sent through
+    // nvim can open its "Press ENTER" prompt, which blocks the editor. Without
+    // ext_messages there is no panel, and nvim is the only place to show it.
+    auto notify = [this](const char *level, const QString &kind, const QString &text) {
+        qCDebug(nbConfig).noquote() << level << text;
+        if (m_cfg.extMessages) {
+            m_messages->showMsg(kind, {QVariantList{0, text}}, false);
+            return;
+        }
+        m_nvim->request("nvim_exec_lua",
+            {QStringLiteral("local text, level = ...\nvim.notify(text, vim.log.levels[level])"),
+             QVariantList{text, QString::fromLatin1(level)}});
+    };
+
+    QList<ConfigIssue> issues;
+    const std::optional<Config> loaded = rereadConfig(m_cfgSource, &issues);
+    QStringList problems;
+    for (const ConfigIssue &issue : issues)
+        problems.append(issue.message);
+    if (!loaded) {
+        if (!problems.isEmpty())
+            notify("ERROR", QStringLiteral("echoerr"),
+                   QStringLiteral("nvbeam config not reloaded: ")
+                       + problems.join(QLatin1Char('\n')));
+        return;
+    }
+
+    const QFont oldFont = m_cfg.font();
+    const ConfigChanges changes = takeLiveOptions(m_cfg, *loaded);
+    m_cfg = changes.config;
+
+    // Only for a changed font, so other edits keep a zoomed size.
+    if (m_cfg.font() != oldFont)
+        m_grid->setGridFont(m_cfg.font());
+    m_grid->setMouseConfig(m_cfg.mouseTerminalSelection, m_cfg.mouseAutoCopy,
+                           QColor(m_cfg.mouseSelectionColor));
+    const TerminalConfig termCfg = bottomTerminalConfig(m_cfg);
+    m_terminal->applyLiveConfig(termCfg);
+    m_sideTerminal->applyLiveConfig(sideTerminalConfig(m_cfg, termCfg, QString()));
+    m_switcher->setPathLimits({m_cfg.switcherPathMaxDepth, m_cfg.switcherPathMaxEntries});
+    if (m_switcher->isVisible())
+        m_switcher->setItems(switcherItems());
+    applyWindowTitle();
+
+    QString text = QStringLiteral("nvbeam config reloaded");
+    if (!changes.nextStart.isEmpty())
+        text += QStringLiteral(". Restart nvbeam to apply: ")
+                + changes.nextStart.join(QStringLiteral(", "));
+    if (!problems.isEmpty())
+        text += QLatin1Char('\n') + problems.join(QLatin1Char('\n'));
+    if (problems.isEmpty())
+        notify("INFO", QStringLiteral("echomsg"), text);
+    else
+        notify("WARN", QStringLiteral("wmsg"), text);
 }
 
 MainWindow::~MainWindow()

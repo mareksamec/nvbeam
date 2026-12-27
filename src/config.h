@@ -23,6 +23,8 @@ struct ProjectEntry {
     // side_command_2, side_command_3). The side terminal opens one split per
     // command; an empty list means a single plain shell.
     QStringList sideCommands;
+
+    bool operator==(const ProjectEntry &) const = default;
 };
 
 /// The TOML keys a [[projects]] entry may carry side terminal commands under,
@@ -160,6 +162,9 @@ struct Config {
 
     // Returns the configured QFont
     QFont font() const;
+
+    // Every option the file accepts, as "[section] key"
+    static QStringList knownOptionNames();
 
     // Returns the default config file path
     static QString configPath();

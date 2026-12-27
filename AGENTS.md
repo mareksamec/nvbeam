@@ -36,7 +36,8 @@ preset has not been configured. `build/` is the user's own release build.
 - The build must work with `NVBEAM_TERMINAL` and `NVBEAM_SYNTAX` off, and with
   `NVBEAM_SYSTEM_QTERMWIDGET` on.
 - Values a user may want to change go in `Config`. A new key also needs
-  `nvbeam.toml.example` (commented out), README and `tests/tst_config.cpp`.
+  `nvbeam.toml.example` (commented out), README, `tests/tst_config.cpp` and the
+  list in `src/configreload.cpp`, which says if it changes without a restart.
 - Text input through IME, dead keys and compose keys is not implemented yet
   (`PROJECT.md`). Look at how other Neovim GUIs handle it before changing input.
 

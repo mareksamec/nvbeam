@@ -68,6 +68,9 @@ public:
     /// only: the next launch starts from the [font] config value again.
     void changeFontSize(int delta);
 
+    /// Switch to another font at runtime; nvim gets the new grid size.
+    void setGridFont(const QFont &font);
+
     /// Configure terminal-style mouse selection behavior
     void setMouseConfig(bool terminalSelection, bool autoCopy, const QColor &selColor);
 

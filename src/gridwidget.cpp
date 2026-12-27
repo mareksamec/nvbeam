@@ -577,7 +577,14 @@ void GridWidget::changeFontSize(int delta)
     const int size = qBound(kMinFontSize, current + delta, kMaxFontSize);
     if (size == current)
         return;
-    m_font.setPointSize(size);
+    QFont font = m_font;
+    font.setPointSize(size);
+    setGridFont(font);
+}
+
+void GridWidget::setGridFont(const QFont &font)
+{
+    m_font = font;
     applyFontMetrics();
     // Fewer/more cells now fit the same widget: tell nvim before repainting,
     // so the redraw that follows already carries the new grid size.

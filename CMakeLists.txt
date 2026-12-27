@@ -64,6 +64,7 @@ endif()
 # so they live in a library the test binaries can link against as well.
 add_library(nvbeam_core STATIC
     src/config.cpp
+    src/configreload.cpp
     src/session.cpp
     src/pinnedprojects.cpp
     src/gitstatus.cpp

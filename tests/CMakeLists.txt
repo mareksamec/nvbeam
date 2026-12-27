@@ -7,6 +7,7 @@ find_package(Qt6 REQUIRED COMPONENTS Test)
 # Each file is one QTest class and one ctest case.
 set(NVBEAM_TEST_SOURCES
     tst_config.cpp
+    tst_configreload.cpp
     tst_fuzzy.cpp
     tst_gitstatus.cpp
     tst_colorscheme.cpp

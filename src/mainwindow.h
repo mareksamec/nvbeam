@@ -4,6 +4,7 @@
 #include <QByteArray>
 #include <QVector>
 #include "config.h"
+#include "configreload.h"
 #include "switcher.h"
 
 class GridWidget;
@@ -32,7 +33,9 @@ class MainWindow : public QMainWindow
     Q_OBJECT
 
 public:
-    explicit MainWindow(const Config &cfg, const QStringList &nvimArgs = {}, QWidget *parent = nullptr);
+    /// `cfg` is the configuration to run with, `source` where to read it again.
+    MainWindow(const Config &cfg, const ConfigSource &source, const QStringList &nvimArgs = {},
+               QWidget *parent = nullptr);
     ~MainWindow() override;
 
 protected:
@@ -76,6 +79,13 @@ private:
     void setupCwdTracking();
     /// Project switcher overlay and its shortcut.
     void setupSwitcher();
+    /// Reload the config when its file is saved.
+    void setupConfigReload();
+
+    /// Read the config file again and apply what can change at runtime. Keeps
+    /// the running config when the file is broken. Reports the result in
+    /// the message panel.
+    void reloadConfig();
 
     /// Drop what the previous nvim instance left on screen, before a new one
     /// attaches.
@@ -196,7 +206,8 @@ private:
     SwitcherWidget *m_switcher = nullptr;
     BranchSwitcherWidget *m_branchSwitcher = nullptr; // git branch picker under the statusline
     Session *m_session = nullptr;
-    Config m_cfg;
+    Config m_cfg;              // what the window runs with; see takeLiveOptions()
+    ConfigSource m_cfgSource;  // where to reload it from
     int m_lastGridCols = -1;   // last size actually sent via resizeNvimGrid(), to dedupe
     int m_lastGridRows = -1;
     int m_minimapLastTick = 0; // last changedtick seen from Neovim, used to skip highlight rebuilds on scroll
