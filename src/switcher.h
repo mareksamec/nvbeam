@@ -51,6 +51,7 @@ class SwitcherWidget : public QFrame
 
 public:
     explicit SwitcherWidget(const Theme &theme, QWidget *parent);
+    void setTheme(const Theme &theme);
     /// Stops a folder walk still running for path mode and waits for it.
     ~SwitcherWidget() override;
 

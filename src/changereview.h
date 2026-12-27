@@ -23,6 +23,7 @@
 
 class QLabel;
 class QScrollArea;
+class QToolBar;
 class QToolButton;
 class QVBoxLayout;
 
@@ -74,6 +75,8 @@ struct ReviewConfig {
     QColor rowBorder{"#3a3a3a"};  // hairline under that band
     QColor addedStripe{"#2a3e29"};    // background of an added line: a tint of `added`
     QColor removedStripe{"#4d3030"};  // background of a removed line: a tint of `removed`
+
+    bool operator==(const ReviewConfig &) const = default;
 };
 
 /// Colors a unified diff held in a plain-text document. A highlighter rather
@@ -339,6 +342,12 @@ class ChangeReviewPanel : public QWidget
 public:
     explicit ChangeReviewPanel(const ReviewConfig &cfg, QWidget *parent = nullptr);
 
+    /// Switch to changed options or colours at runtime. The file rows are built
+    /// again; which ones are open is kept, and so is a comparison picked with
+    /// toggleMode() unless [review] mode itself changed. The startup width is
+    /// not applied.
+    void applyConfig(const ReviewConfig &cfg);
+
     /// Point the panel at a working directory (nvim's cwd). Refreshes when the
     /// panel is open.
     void setWorkingDirectory(const QString &dir);
@@ -438,6 +447,9 @@ private:
     /// the worktree path, since the mode has nothing left to choose.
     DiffMode effectiveMode() const;
 
+    /// Style sheets of everything but the rows' own content, from m_cfg.
+    void applyStyle();
+
     /// Label the mode button with the active comparison.
     void updateModeButton();
 
@@ -466,6 +478,7 @@ private:
     QString m_resolvedBranch;      // default branch found for m_dir; empty = not resolved yet
     QString m_compareLabel;        // what the current comparison is against, for the empty state
     QString m_compareBase;         // the revision behind that label, for `git show <base>:<path>`
+    QToolBar *m_toolbar = nullptr;
     QToolButton *m_modeBtn = nullptr;  // worktree/branch toggle in the toolbar
     QLabel *m_stats = nullptr;     // header summary
     QLabel *m_message = nullptr;   // shown instead of the rows when there is nothing to show

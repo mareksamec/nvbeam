@@ -86,6 +86,11 @@ private:
     /// the running config when the file is broken. Reports the result in
     /// the message panel.
     void reloadConfig();
+    /// Recolour nvbeam's own chrome from m_cfg.theme. The terminals and the
+    /// review panel take their colours with the rest of their config.
+    void applyTheme();
+    /// The 1px border around the editor column, visible while the grid has focus.
+    void updateEditorBorder();
 
     /// Drop what the previous nvim instance left on screen, before a new one
     /// attaches.
@@ -195,6 +200,7 @@ private:
     TerminalPanel *m_terminal = nullptr;
     TerminalPanel *m_sideTerminal = nullptr;
     QPushButton *m_termBtn = nullptr;     // bottom-right toggle, kept in sync with m_terminal
+    QList<QPushButton *> m_barButtons;    // all buttons of that bar, for a theme change
     QPushButton *m_sideTermBtn = nullptr; // bottom-right toggle, kept in sync with m_sideTerminal
     MinimapWidget *m_minimap = nullptr;
     GitStatus *m_gitStatus = nullptr; // push-model git provider for the statusline

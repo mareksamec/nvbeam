@@ -82,32 +82,8 @@ BranchSwitcherWidget::BranchSwitcherWidget(const Theme &theme, const QString &hi
                                            const QString &fontFamily, int fontPointSize,
                                            QWidget *parent)
     : QFrame(parent)
-    , m_error(theme.error.name())
-    , m_dim(theme.dim.name())
 {
     setObjectName("nbBranchSwitcher");
-    // Same shape as the project switcher, tinted with the highlight colour
-    // instead of the green accent so the two are not mistaken for each other.
-    // The border and the selected row derive from that one colour, at the
-    // alphas below, so configuring it recolours the whole popup coherently.
-    const QString border = rgbaOf(highlightColor, kBorderAlpha);
-    const QString selection = rgbaOf(highlightColor, kSelectionAlpha);
-    // Fonts are set on the widgets rather than in the style sheet below: a
-    // style sheet font wins over the widget's own at paint time, which would
-    // leave showRows() aligning the date column with metrics that are not the
-    // ones being drawn. They are also configurable, which a hardcoded style
-    // sheet rule would not be.
-    setStyleSheet(QStringLiteral(
-        "QFrame#nbBranchSwitcher { background: %4; border: 1px solid %2; border-radius: 6px; }"
-        "QLineEdit { background: %5; color: %6; border: 1px solid %7; "
-        "border-radius: 4px; padding: 5px 8px; }"
-        "QLineEdit:focus { border-color: %1; }"
-        "QListWidget { background: transparent; color: %8; border: none; }"
-        "QListWidget::item { padding: 4px 8px; border-radius: 4px; }"
-        "QListWidget::item:selected { background: %3; color: %1; }")
-            .arg(highlightColor, border, selection, theme.background.name(),
-                 theme.surface.name(), theme.text.name(), theme.border.name(),
-                 theme.subtext.name()));
 
     auto *layout = new QVBoxLayout(this);
     layout->setContentsMargins(10, 10, 10, 10);
@@ -143,8 +119,38 @@ BranchSwitcherWidget::BranchSwitcherWidget(const Theme &theme, const QString &hi
     m_revealTimer.setInterval(kRevealFallbackMs);
     connect(&m_revealTimer, &QTimer::timeout, this, &BranchSwitcherWidget::reveal);
 
+    setTheme(theme, highlightColor);
+
     parent->installEventFilter(this); // reposition on parent resizes
     hide();
+}
+
+void BranchSwitcherWidget::setTheme(const Theme &theme, const QString &highlightColor)
+{
+    m_error = theme.error.name(); // used by the next setStatus()
+    m_dim = theme.dim.name();
+    // Same shape as the project switcher, tinted with the highlight colour
+    // instead of the green accent so the two are not mistaken for each other.
+    // The border and the selected row derive from that one colour, at the
+    // alphas below, so configuring it recolours the whole popup coherently.
+    const QString border = rgbaOf(highlightColor, kBorderAlpha);
+    const QString selection = rgbaOf(highlightColor, kSelectionAlpha);
+    // Fonts are set on the widgets rather than in the style sheet below: a
+    // style sheet font wins over the widget's own at paint time, which would
+    // leave showRows() aligning the date column with metrics that are not the
+    // ones being drawn. They are also configurable, which a hardcoded style
+    // sheet rule would not be.
+    setStyleSheet(QStringLiteral(
+        "QFrame#nbBranchSwitcher { background: %4; border: 1px solid %2; border-radius: 6px; }"
+        "QLineEdit { background: %5; color: %6; border: 1px solid %7; "
+        "border-radius: 4px; padding: 5px 8px; }"
+        "QLineEdit:focus { border-color: %1; }"
+        "QListWidget { background: transparent; color: %8; border: none; }"
+        "QListWidget::item { padding: 4px 8px; border-radius: 4px; }"
+        "QListWidget::item:selected { background: %3; color: %1; }")
+            .arg(highlightColor, border, selection, theme.background.name(),
+                 theme.surface.name(), theme.text.name(), theme.border.name(),
+                 theme.subtext.name()));
 }
 
 void BranchSwitcherWidget::open(QWidget *anchor)

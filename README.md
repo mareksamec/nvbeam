@@ -311,7 +311,7 @@ Nvbeam reads its config from `~/.config/nvbeam/nvbeam.toml`, or from the path gi
 
 A ready-to-copy `nvbeam.toml.example` is also included in the project root.
 
-Saving the file applies it to the running window. Fonts, mouse options, projects, the window title, `[switcher]` options and most `[terminal]` behavior change at once. Themes and colors, `[review]`, `[session]`, `ext_*` and the other `[ui]` options, the shell and startup sizes need a restart of nvbeam; a message names the ones you changed. If the file has a syntax error, nvbeam keeps the running config and shows the error. A pane keeps its Ctrl+= zoom unless you change its font.
+Saving the file applies it to the running window. Fonts, themes and colors, mouse options, projects, the window title, `[review]` and `[switcher]` options and most `[terminal]` behavior change at once. `[session]`, `ext_*` and the remaining `[ui]` options, the shell and startup sizes need a restart of nvbeam; a message names the ones you changed. If the file has a syntax error, nvbeam keeps the running config and shows the error. A pane keeps its Ctrl+= zoom unless you change its font.
 
 Run `nvbeam -k` (optionally with `-c <path>`) to validate the config without starting the GUI. Unknown sections or options, wrong value types and invalid values (colors, enums) are reported as warnings; a value that fails validation falls back to its default instead of aborting the load.
 
